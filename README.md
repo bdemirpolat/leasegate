@@ -1,8 +1,8 @@
 # leasegate
 
-**Just-in-time access for MongoDB.** Nobody keeps permanent access to
-production data. People ask for access when they need it, other people approve
-it, and the access ends by itself.
+**Temporary database access for MongoDB.** People request access, others
+approve the request, and leasegate creates a MongoDB user that is removed when
+the time is over.
 
 leasegate is open source (MIT) and runs on your own servers.
 

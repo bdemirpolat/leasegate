@@ -6,7 +6,7 @@
     <title>leasegate - just-in-time access for MongoDB</title>
     <meta
       name="description"
-      content="Open source just-in-time access for MongoDB. Ask, approve, get a temporary database user, and lose it when the time is over."
+      content="Open source web app for temporary MongoDB access: request, approve, and a database user that is removed when the time is over."
     />
     <link rel="stylesheet" href="style.css" />
   </head>
@@ -24,10 +24,11 @@
     <main>
       <section class="wrap hero">
         <p class="badge">Early development - not released yet</p>
-        <h1>No more permanent access to production data</h1>
+        <h1>Temporary database access for MongoDB</h1>
         <p class="lead">
-          People ask for database access when they need it, other people approve
-          it, and it ends by itself. Open source, on your own servers.
+          A web app where people request access to a database, others approve
+          the request, and leasegate creates a MongoDB user that is removed when
+          the time is over. Open source, runs on your own servers.
         </p>
         <p class="actions">
           <a class="button" href="https://github.com/bdemirpolat/leasegate#readme"
@@ -41,13 +42,13 @@
         <h2>How it works</h2>
         <ol class="grid steps">
           <li>
-            <h3>Ask</h3>
+            <h3>Request</h3>
             <p>Pick collections, read or write, a duration, and say why.</p>
           </li>
           <li>
             <h3>Approve</h3>
             <p>
-              The right people approve, step by step. A step can require a
+              The approvers in the policy approve, step by step. A step can require a
               6-digit code. Nobody approves their own request.
             </p>
           </li>
@@ -59,7 +60,7 @@
             </p>
           </li>
           <li>
-            <h3>It ends</h3>
+            <h3>Removal</h3>
             <p>
               The user is removed and its running queries stop. Open
               connections stop working too.
@@ -83,7 +84,7 @@
             <p>Use the groups you already have, plus local groups.</p>
           </li>
           <li>
-            <h3>Clear policies</h3>
+            <h3>Policies</h3>
             <p>Who may ask for which collections, how long, and who approves.</p>
           </li>
           <li>
