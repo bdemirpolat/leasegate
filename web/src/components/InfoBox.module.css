@@ -1,0 +1,30 @@
+.info {
+  display: flex;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--color-info-border);
+  border-radius: var(--radius);
+  background: var(--color-info-bg);
+  font-size: var(--text-sm);
+  line-height: 1.5;
+}
+
+.icon {
+  flex: none;
+  width: 1rem;
+  height: 1rem;
+  margin-top: 0.175rem; /* centers it on the first line */
+  fill: none;
+  stroke: var(--color-info);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+}
+
+.text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.text p + p {
+  margin-top: var(--space-1);
+}

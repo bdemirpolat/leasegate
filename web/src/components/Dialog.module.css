@@ -1,0 +1,41 @@
+.overlay {
+  position: fixed;
+  inset: 0;
+  background: var(--color-overlay);
+}
+
+.content {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  width: calc(100% - 2 * var(--space-4));
+  max-width: var(--form-width);
+  max-height: calc(100% - 2 * var(--space-4));
+  padding: var(--space-6);
+  overflow-y: auto;
+  transform: translate(-50%, -50%);
+  border: var(--border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+}
+
+.wide {
+  max-width: var(--wide-form-width);
+}
+
+.content:focus-visible {
+  outline: none;
+}
+
+.title {
+  margin: 0;
+  font-size: var(--text-lg);
+  line-height: 1.25;
+}
+
+.content p {
+  margin: 0;
+}

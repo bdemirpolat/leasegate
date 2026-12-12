@@ -1,0 +1,47 @@
+# Dex: a local OpenID Connect provider for development only.
+# Users (password "password"): admin, dev, lead, dba, hr - all @example.com.
+# In the setup page choose "Other OpenID Connect provider" and enter:
+#   ID            acme
+#   issuer        http://localhost:5556/dex
+#   client ID     leasegate-dev
+#   client secret leasegate-dev-secret
+issuer: http://localhost:5556/dex
+storage:
+  type: memory
+web:
+  http: 0.0.0.0:5556
+oauth2:
+  skipApprovalScreen: true
+enablePasswordDB: true
+staticClients:
+  - id: leasegate-dev
+    name: leasegate (dev)
+    secret: leasegate-dev-secret
+    redirectURIs:
+      - http://localhost:8080/api/auth/callback/acme # go run ./cmd/leasegate
+      - http://localhost:5173/api/auth/callback/acme # npm run dev
+staticPasswords:
+  - email: admin@example.com
+    username: admin
+    userID: 0b1a7e6f-7b0e-4a39-9d55-0d1c2b1e0001
+    hash: "$2a$10$qWmMByiR0iyy3JTCLUjO3uEybkjpnrHOcxpVBOaH4gw7LiNtnKUXq"
+  - email: dev@example.com
+    username: dev
+    userID: 0b1a7e6f-7b0e-4a39-9d55-0d1c2b1e0002
+    hash: "$2a$10$qWmMByiR0iyy3JTCLUjO3uEybkjpnrHOcxpVBOaH4gw7LiNtnKUXq"
+    groups: [developers]
+  - email: lead@example.com
+    username: lead
+    userID: 0b1a7e6f-7b0e-4a39-9d55-0d1c2b1e0003
+    hash: "$2a$10$qWmMByiR0iyy3JTCLUjO3uEybkjpnrHOcxpVBOaH4gw7LiNtnKUXq"
+    groups: [team-leads]
+  - email: dba@example.com
+    username: dba
+    userID: 0b1a7e6f-7b0e-4a39-9d55-0d1c2b1e0004
+    hash: "$2a$10$qWmMByiR0iyy3JTCLUjO3uEybkjpnrHOcxpVBOaH4gw7LiNtnKUXq"
+    groups: [dba]
+  - email: hr@example.com
+    username: hr
+    userID: 0b1a7e6f-7b0e-4a39-9d55-0d1c2b1e0005
+    hash: "$2a$10$qWmMByiR0iyy3JTCLUjO3uEybkjpnrHOcxpVBOaH4gw7LiNtnKUXq"
+    groups: [hr]

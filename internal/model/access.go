@@ -1,0 +1,191 @@
+package model
+
+import (
+	"time"
+
+	"go.mongodb.org/mongo-driver/v2/bson"
+)
+
+// LocalIDP is the IdP id of local groups.
+const LocalIDP = "local"
+
+// GroupCollection holds IdP groups and local groups.
+const GroupCollection = "groups"
+
+// Group is a set of users. Its ID is "<idp id>/<group id at the IdP>", so two
+// IdPs can have groups with the same name.
+type Group struct {
+	ID    string `bson:"_id"`
+	IDPID string `bson:"idp_id"` // or LocalIDP
+	Name  string `bson:"name"`
+	// Members are user ids at the IdP. In local groups they are our own user ids.
+	Members []string `bson:"members"`
+}
+
+// ClusterCollection holds the MongoDB deployments that leasegate manages.
+const ClusterCollection = "clusters"
+
+// Cluster is one managed MongoDB deployment.
+type Cluster struct {
+	ID          string   `bson:"_id"` // short id chosen by the admin
+	Name        string   `bson:"name"`
+	URI         []byte   `bson:"uri" json:"-"`                // admin connection string, sealed with secret.Box
+	NextURI     []byte   `bson:"next_uri,omitempty" json:"-"` // sealed; set while the admin password changes
+	AllowedIDPs []string `bson:"allowed_idps"`
+	Managers    []string `bson:"managers"`         // group ids
+	NoTLS       bool     `bson:"no_tls,omitempty"` // an admin allowed a connection without TLS
+}
+
+// PolicyCollection holds the access policies.
+const PolicyCollection = "policies"
+
+// Access levels. Write includes read.
+const (
+	AccessRead  = "read"
+	AccessWrite = "write"
+)
+
+// Policy says who can ask for what in one cluster, and who must approve.
+type Policy struct {
+	ID         bson.ObjectID `bson:"_id,omitempty"`
+	ClusterID  string        `bson:"cluster_id"`
+	Name       string        `bson:"name"`
+	Requesters []string      `bson:"requesters"` // group ids
+	Resources  []string      `bson:"resources"`  // "db.collection" or "db.*"
+	Access     string        `bson:"access"`
+	MaxMinutes int           `bson:"max_minutes"`
+	Steps      []PolicyStep  `bson:"steps"`
+}
+
+// PolicyStep is one approval. Steps run in order.
+type PolicyStep struct {
+	Approvers   []string `bson:"approvers" json:"approvers" validate:"required,min=1,max=20,unique,dive,max=200"` // group ids
+	RequireCode bool     `bson:"require_code" json:"require_code"`
+}
+
+// RequestCollection holds access requests.
+const RequestCollection = "requests"
+
+// Request statuses.
+const (
+	StatusPending   = "pending"
+	StatusApproved  = "approved" // the requester has not taken the access yet
+	StatusActive    = "active"   // a temporary user exists
+	StatusExpired   = "expired"
+	StatusRevoked   = "revoked"
+	StatusRejected  = "rejected"
+	StatusCancelled = "cancelled"
+)
+
+// Person is a user as they were when they did something.
+type Person struct {
+	ID    bson.ObjectID `bson:"id" json:"id"`
+	IDPID string        `bson:"idp_id" json:"idp_id"`
+	Email string        `bson:"email" json:"email"`
+	Name  string        `bson:"name" json:"name"`
+}
+
+// Request is one ask for temporary access.
+type Request struct {
+	ID         bson.ObjectID `bson:"_id,omitempty"`
+	Requester  Person        `bson:"requester"`
+	ClusterID  string        `bson:"cluster_id"`
+	PolicyID   bson.ObjectID `bson:"policy_id"`
+	PolicyName string        `bson:"policy_name"`
+	Resources  []string      `bson:"resources"`
+	Access     string        `bson:"access"`
+	Minutes    int           `bson:"minutes"`
+	Reason     string        `bson:"reason"`
+	Status     string        `bson:"status"`
+	// Steps is a copy from the policy, so a later change never removes a step.
+	Steps          []PolicyStep   `bson:"steps"`
+	Approvals      []Approval     `bson:"approvals"`
+	WaitingFor     []string       `bson:"waiting_for"` // approvers of the current step
+	CreatedAt      time.Time      `bson:"created_at"`
+	ApprovedAt     *time.Time     `bson:"approved_at,omitempty"`
+	ExpiresAt      *time.Time     `bson:"expires_at,omitempty"` // of the temporary user
+	EndNote        string         `bson:"end_note,omitempty"`   // why it was rejected, cancelled or revoked
+	IdempotencyKey string         `bson:"idempotency_key,omitempty"`
+	GrantID        *bson.ObjectID `bson:"grant_id,omitempty"` // latest grant, serializes concurrent grant changes
+}
+
+// Approval is one approved step.
+type Approval struct {
+	By          Person    `bson:"by" json:"by"`
+	Time        time.Time `bson:"time" json:"time"`
+	CodeChecked bool      `bson:"code_checked" json:"code_checked"`
+}
+
+// GrantCollection holds the temporary users.
+const GrantCollection = "grants"
+
+// Grant is a temporary MongoDB user. It is saved before the user is created,
+// so a crash in between can never leave a user that nobody removes.
+type Grant struct {
+	ID        bson.ObjectID `bson:"_id"`
+	RequestID bson.ObjectID `bson:"request_id"`
+	ClusterID string        `bson:"cluster_id"`
+	Username  string        `bson:"username"`
+	ExpiresAt time.Time     `bson:"expires_at"` // an early revoke sets it to now
+	RemovedAt *time.Time    `bson:"removed_at"` // null until the user is gone from the cluster
+	EndStatus string        `bson:"end_status"` // status of the request after the end
+	// FailedAt is when removing the user first failed. It makes the audit log
+	// say so once, not at every retry.
+	FailedAt *time.Time `bson:"failed_at,omitempty"`
+}
+
+// AuthenticatorCollection holds the authenticator apps of users.
+const AuthenticatorCollection = "authenticators"
+
+// Authenticator is the app that makes a user's 6-digit codes.
+type Authenticator struct {
+	UserID        bson.ObjectID `bson:"_id"`
+	Secret        []byte        `bson:"secret,omitempty" json:"-"`         // sealed
+	PendingSecret []byte        `bson:"pending_secret,omitempty" json:"-"` // sealed, until the first right code
+	LastStep      int64         `bson:"last_step"`                         // time step of the last used code
+	Tries         int           `bson:"tries"`                             // since the last right code
+	LockedUntil   time.Time     `bson:"locked_until"`
+}
+
+// NotificationCollection holds in-app notifications.
+const NotificationCollection = "notifications"
+
+// Notification tells a user that something happened with a request or their
+// account.
+type Notification struct {
+	ID        bson.ObjectID `bson:"_id,omitempty" json:"id"`
+	UserID    bson.ObjectID `bson:"user_id" json:"-"`
+	RequestID bson.ObjectID `bson:"request_id,omitempty" json:"request_id,omitzero"` // none: about the account
+	Text      string        `bson:"text" json:"text"`
+	Read      bool          `bson:"read" json:"read"`
+	CreatedAt time.Time     `bson:"created_at" json:"created_at"`
+	Email     *EmailState   `bson:"email,omitempty" json:"-"` // none: no email
+}
+
+// States of the email of a notification.
+const (
+	EmailWaiting = "waiting"
+	EmailSent    = "sent"
+	EmailFailed  = "failed"
+)
+
+// EmailState says how far the email of a notification is.
+type EmailState struct {
+	State  string    `bson:"state"`
+	Tries  int       `bson:"tries"`
+	NextAt time.Time `bson:"next_at"`
+}
+
+// EmailID is the _id of the mail settings in SettingsCollection.
+const EmailID = "email"
+
+// Email is how leasegate reaches the mail server.
+type Email struct {
+	ID       string `bson:"_id"`
+	Host     string `bson:"host"`
+	Port     int    `bson:"port"`
+	TLS      string `bson:"tls"`
+	Username string `bson:"username,omitempty"`
+	Password []byte `bson:"password,omitempty" json:"-"` // sealed
+	From     string `bson:"from"`
+}

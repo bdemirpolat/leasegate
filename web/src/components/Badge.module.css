@@ -1,0 +1,20 @@
+.badge {
+  display: inline-block;
+  padding: 0 var(--space-2);
+  border: 1px solid currentcolor;
+  border-radius: var(--radius);
+  color: var(--color-brand);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  line-height: 1.5;
+  vertical-align: 0.1em;
+  white-space: nowrap;
+}
+
+.badge:not(:first-child) {
+  margin-left: var(--space-2);
+}
+
+.muted {
+  color: var(--color-text-muted);
+}

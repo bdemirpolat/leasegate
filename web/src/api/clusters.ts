@@ -1,0 +1,44 @@
+import { useQuery } from '@tanstack/react-query'
+import { useChange } from './change'
+import { api } from './client'
+
+/** A managed MongoDB deployment. The UI calls it "database". */
+export type Cluster = {
+  id: string
+  name: string
+  allowed_idps: string[]
+  managers: string[]
+  /** An admin allowed a connection without TLS. */
+  no_tls: boolean
+}
+
+/** An empty uri keeps the stored one. */
+export type SaveClusterInput = Omit<Cluster, 'no_tls'> & {
+  uri: string
+  /** By default leasegate changes the password of the uri to a random one. */
+  keep_password: boolean
+  allow_no_tls: boolean
+}
+
+export type CheckStep = { name: string; error?: string }
+
+/** The cluster is saved only when every step passed. */
+export type SaveClusterResult = { saved: boolean; steps: CheckStep[] }
+
+export const clusterKeys = { all: ['clusters'] as const }
+
+/** The clusters the user manages. Empty for people who manage none. */
+export function useClusters() {
+  return useQuery({
+    queryKey: clusterKeys.all,
+    queryFn: () => api.get<Cluster[]>('/api/clusters'),
+  })
+}
+
+export function useSaveCluster(adding: boolean) {
+  return useChange(({ id, ...rest }: SaveClusterInput) =>
+    adding
+      ? api.post<SaveClusterResult>('/api/clusters', { id, ...rest })
+      : api.put<SaveClusterResult>(`/api/clusters/${id}`, rest),
+  )
+}

@@ -1,0 +1,125 @@
+# Local development and integration tests. All credentials here are for local use only.
+#
+# mongo: the metadata database, a single-node replica set with access control
+# on, so temporary users and transactions work as in production.
+# Connection string: mongodb://root:root@localhost:27017/?replicaSet=rs0
+#
+# dex, dex-partner: two login servers (OIDC identity providers) with two test
+# users each; see dev/dex.yaml and dev/dex-partner.yaml.
+#
+# shop-db, hr-db (docker compose --profile demo up -d --wait): two databases
+# that leasegate manages, with made-up data from dev/seed/. leasegate changes
+# the password when you add one (unless you keep it); to start again with these
+# strings: docker compose --profile demo down -v. Connection strings:
+#   mongodb://leasegate:leasegate@localhost:27018/?replicaSet=rs0
+#   mongodb://leasegate:leasegate@localhost:27019/?replicaSet=rs0
+services:
+  mongo: &mongo
+    image: mongo:8.0
+    ports:
+      - "27017:27017"
+    environment: &mongo-env
+      MONGO_INITDB_ROOT_USERNAME: root
+      MONGO_INITDB_ROOT_PASSWORD: root
+      PORT: 27017 # same port inside and outside, so replica set members can be reached
+    # A replica set with access control needs a key file. Create one at start.
+    entrypoint:
+      - bash
+      - -c
+      - |
+        head -c 756 /dev/urandom | base64 > /tmp/keyfile
+        chmod 400 /tmp/keyfile && chown mongodb:mongodb /tmp/keyfile
+        exec docker-entrypoint.sh mongod --replSet rs0 --keyFile /tmp/keyfile --bind_ip_all --port $$PORT
+    # Also starts the replica set the first time.
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          mongosh --quiet --port $$PORT -u root -p root --eval
+          "try { rs.status().ok } catch (e) { rs.initiate({ _id: 'rs0', members: [{ _id: 0, host: 'localhost:$$PORT' }] }).ok }"
+      interval: 5s
+      timeout: 10s
+      retries: 20
+      start_period: 10s
+    volumes:
+      - mongo-data:/data/db
+
+  shop-db:
+    <<: *mongo
+    profiles: [demo]
+    ports:
+      - "27018:27018"
+    environment:
+      <<: *mongo-env
+      PORT: 27018
+    volumes:
+      - shop-data:/data/db
+      - ./dev/seed/admin.js:/docker-entrypoint-initdb.d/0-admin.js:ro
+      - ./dev/seed/shop.js:/docker-entrypoint-initdb.d/1-shop.js:ro
+
+  hr-db:
+    <<: *mongo
+    profiles: [demo]
+    ports:
+      - "27019:27019"
+    environment:
+      <<: *mongo-env
+      PORT: 27019
+    volumes:
+      - hr-data:/data/db
+      - ./dev/seed/admin.js:/docker-entrypoint-initdb.d/0-admin.js:ro
+      - ./dev/seed/hr.js:/docker-entrypoint-initdb.d/1-hr.js:ro
+
+  # Whole clusters for tests (docker compose --profile clusters up -d --wait),
+  # see dev/clusters/start.sh.
+  replset-test: &cluster
+    image: mongo:8.0
+    profiles: [clusters]
+    hostname: localhost
+    init: true
+    entrypoint: [bash, /start.sh, replset]
+    ports:
+      - "27021-27023:27021-27023"
+    volumes:
+      - ./dev/clusters/start.sh:/start.sh:ro
+    healthcheck:
+      test: [CMD, test, -f, /tmp/ready]
+      interval: 2s
+      retries: 90
+
+  sharded-test:
+    <<: *cluster
+    entrypoint: [bash, /start.sh, sharded]
+    ports:
+      - "27031-27034:27031-27034"
+
+  dex:
+    image: ghcr.io/dexidp/dex:v2.46.0
+    command: [dex, serve, /etc/dex/config.yaml]
+    ports:
+      - "5556:5556"
+    volumes:
+      - ./dev/dex.yaml:/etc/dex/config.yaml:ro
+    healthcheck:
+      test: [CMD, wget, -qO-, http://localhost:5556/dex/.well-known/openid-configuration]
+      interval: 2s
+      timeout: 5s
+      retries: 20
+
+  dex-partner:
+    image: ghcr.io/dexidp/dex:v2.46.0
+    command: [dex, serve, /etc/dex/config.yaml]
+    ports:
+      - "5557:5557"
+    volumes:
+      - ./dev/dex-partner.yaml:/etc/dex/config.yaml:ro
+    healthcheck:
+      test: [CMD, wget, -qO-, http://localhost:5557/dex/.well-known/openid-configuration]
+      interval: 2s
+      timeout: 5s
+      retries: 20
+
+volumes:
+  mongo-data:
+  shop-data:
+  hr-data:

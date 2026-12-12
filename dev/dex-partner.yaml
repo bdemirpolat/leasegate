@@ -1,0 +1,32 @@
+# A second Dex, to test two identity providers. It has the same users as
+# dex.yaml on purpose: the same email at another IdP must be another account.
+# Users (password "password"): admin@example.com, dev@example.com.
+# As an admin add an identity provider, choose "Other OpenID Connect provider" and enter:
+#   ID            partner
+#   issuer        http://localhost:5557/dex
+#   client ID     leasegate-dev
+#   client secret leasegate-dev-secret
+issuer: http://localhost:5557/dex
+storage:
+  type: memory
+web:
+  http: 0.0.0.0:5557
+oauth2:
+  skipApprovalScreen: true
+enablePasswordDB: true
+staticClients:
+  - id: leasegate-dev
+    name: leasegate (dev)
+    secret: leasegate-dev-secret
+    redirectURIs:
+      - http://localhost:8080/api/auth/callback/partner # go run ./cmd/leasegate
+      - http://localhost:5173/api/auth/callback/partner # npm run dev
+staticPasswords:
+  - email: admin@example.com
+    username: admin
+    userID: 0b1a7e6f-7b0e-4a39-9d55-0d1c2b1e0001
+    hash: "$2a$10$qWmMByiR0iyy3JTCLUjO3uEybkjpnrHOcxpVBOaH4gw7LiNtnKUXq"
+  - email: dev@example.com
+    username: dev
+    userID: 0b1a7e6f-7b0e-4a39-9d55-0d1c2b1e0002
+    hash: "$2a$10$qWmMByiR0iyy3JTCLUjO3uEybkjpnrHOcxpVBOaH4gw7LiNtnKUXq"

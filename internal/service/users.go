@@ -1,0 +1,87 @@
+package service
+
+import (
+	"context"
+	"fmt"
+
+	"go.mongodb.org/mongo-driver/v2/bson"
+	"go.mongodb.org/mongo-driver/v2/mongo/options"
+
+	"github.com/bdemirpolat/leasegate/internal/model"
+)
+
+// UserView is a user as admins see them.
+type UserView struct {
+	Me
+	HasAuthenticator bool `json:"has_authenticator"`
+}
+
+// SetAdminInput is the body of PUT /api/users/{id}/admin.
+type SetAdminInput struct {
+	IsAdmin *bool `json:"is_admin" validate:"required"`
+}
+
+// ListUsers returns everyone we know, for admins.
+func (s *Service) ListUsers(ctx context.Context, actor model.User) ([]UserView, error) {
+	if !actor.IsAdmin {
+		return nil, errForbidden
+	}
+	users, err := find[model.User](ctx, s.db.Collection(model.UserCollection), bson.D{}, options.Find().SetSort(bson.D{{Key: "email", Value: 1}}))
+	if err != nil {
+		return nil, err
+	}
+	apps, err := find[model.Authenticator](ctx, s.db.Collection(model.AuthenticatorCollection), connected)
+	if err != nil {
+		return nil, err
+	}
+	has := map[bson.ObjectID]bool{}
+	for _, a := range apps {
+		has[a.UserID] = true
+	}
+	views := make([]UserView, len(users))
+	for i, u := range users {
+		views[i] = UserView{Me: MeOf(u), HasAuthenticator: has[u.ID]}
+	}
+	return views, nil
+}
+
+// SetAdmin makes a user an admin or a normal user. Nobody can change
+// themselves, so there is always at least one admin.
+func (s *Service) SetAdmin(ctx context.Context, actor model.User, id string, isAdmin bool) error {
+	if !actor.IsAdmin {
+		return errForbidden
+	}
+	if id == actor.ID.Hex() {
+		return errOwnAccount
+	}
+	user, err := s.userByHex(ctx, id)
+	if err != nil {
+		return err
+	}
+	return s.inTx(ctx, func(ctx context.Context) error {
+		_, err := s.db.Collection(model.UserCollection).UpdateOne(ctx,
+			bson.D{{Key: "_id", Value: user.ID}}, bson.D{{Key: "$set", Value: bson.D{{Key: "is_admin", Value: isAdmin}}}})
+		if err != nil {
+			return fmt.Errorf("change admin flag: %w", err)
+		}
+		event := byUser(actor, model.ActionAdminChanged)
+		event.Target, event.Details = id, fmt.Sprintf("%s, admin: %t", userName(user), isAdmin)
+		return s.audit(ctx, event)
+	})
+}
+
+func (s *Service) user(ctx context.Context, id bson.ObjectID) (model.User, error) {
+	return findOne[model.User](ctx, s.db.Collection(model.UserCollection), id)
+}
+
+func (s *Service) userByHex(ctx context.Context, hex string) (model.User, error) {
+	id, err := bson.ObjectIDFromHex(hex)
+	if err != nil {
+		return model.User{}, errNotFound
+	}
+	return s.user(ctx, id)
+}
+
+func personOf(u model.User) model.Person {
+	return model.Person{ID: u.ID, IDPID: u.IDPID, Email: u.Email, Name: u.Name}
+}

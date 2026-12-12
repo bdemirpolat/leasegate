@@ -1,0 +1,18 @@
+# Go
+/leasegate
+*.test
+coverage.out
+
+# Web
+web/node_modules/
+web/dist/*
+!web/dist/.gitkeep
+
+# Local
+.env
+.DS_Store
+.idea/
+.vscode/
+
+# local dev encryption key (README)
+.dev-secret-key

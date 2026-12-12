@@ -1,0 +1,84 @@
+import type { ReactNode } from 'react'
+import type { SavePolicyInput } from '../../api/policies'
+import { Muted } from '../../components/Muted'
+import styles from './PolicyStory.module.css'
+
+type Props = {
+  policy: SavePolicyInput
+  clusterName?: string
+  groupLabel?: (id: string) => string
+}
+
+/** Tells what will happen with a policy, from the question to the removed user. */
+export function PolicyStory({
+  policy: p,
+  clusterName,
+  groupLabel = (id) => id,
+}: Props) {
+  const write = p.access === 'write'
+  const time = <Value>{p.max_minutes > 0 && `${p.max_minutes} min`}</Value>
+  return (
+    <aside className={styles.story} aria-labelledby="policy-story">
+      <h3 id="policy-story">How it will work</h3>
+      <ol className={styles.steps}>
+        <li>
+          <p>
+            Someone in{' '}
+            <Value>{p.requesters.map(groupLabel).join(' or ')}</Value> asks for
+            access to <Value>{clusterName}</Value> and writes a reason.
+          </p>
+          <Muted>
+            They can choose only from{' '}
+            <Value>{p.resources.map(collections).join(', ')}</Value>,{' '}
+            {write ? 'to read or to read and write' : 'only to read'}, for at
+            most {time}.
+          </Muted>
+        </li>
+        {p.steps.map((step, i) => (
+          // oxlint-disable-next-line react/no-array-index-key -- steps have no ID
+          <li key={i}>
+            <p>
+              {i === 0 ? 'The request goes to' : 'After that, it goes to'}{' '}
+              <Value>{step.approvers.map(groupLabel).join(' or ')}</Value>. One
+              person must approve
+              {step.require_code && ' with a 6-digit code'}.
+            </p>
+          </li>
+        ))}
+        <li>
+          <p>
+            After the {p.steps.length > 1 && 'last '}approval, the person who
+            asked takes the access within 24 hours.
+          </p>
+          <Muted>
+            leasegate makes a temporary MongoDB user. It can{' '}
+            {write ? 'use' : 'read'} the chosen collections and nothing else.
+          </Muted>
+        </li>
+        <li>
+          <p>When the time is over, at most {time}, the user is removed.</p>
+          <Muted>Open connections stop working too.</Muted>
+        </li>
+      </ol>
+      <Muted>
+        If anyone rejects, the request ends and nobody gets access. Nobody can
+        approve their own request, or two steps of the same request.
+      </Muted>
+    </aside>
+  )
+}
+
+/** A value from the form, or a gap that shows it is still missing. */
+function Value({ children }: { children: ReactNode }) {
+  return children ? (
+    <strong>{children}</strong>
+  ) : (
+    <span className={styles.missing}>...</span>
+  )
+}
+
+function collections(resource: string): string {
+  return resource.endsWith('.*')
+    ? `all collections of ${resource.slice(0, -2)}`
+    : resource
+}

@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>leasegate - just-in-time access for MongoDB</title>
+    <meta
+      name="description"
+      content="Open source just-in-time access for MongoDB. Ask, approve, get a temporary database user, and lose it when the time is over."
+    />
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <header class="wrap top">
+      <a class="brand" href="./">leasegate</a>
+      <nav aria-label="Main">
+        <a href="#how">How it works</a>
+        <a href="#features">Features</a>
+        <a href="#security">Security</a>
+        <a href="https://github.com/bdemirpolat/leasegate">GitHub</a>
+      </nav>
+    </header>
+
+    <main>
+      <section class="wrap hero">
+        <p class="badge">Early development - not released yet</p>
+        <h1>No more permanent access to production data</h1>
+        <p class="lead">
+          People ask for database access when they need it, other people approve
+          it, and it ends by itself. Open source, on your own servers.
+        </p>
+        <p class="actions">
+          <a class="button" href="https://github.com/bdemirpolat/leasegate#readme"
+            >Read the docs</a
+          >
+          <a class="button secondary" href="#how">See how it works</a>
+        </p>
+      </section>
+
+      <section class="wrap" id="how">
+        <h2>How it works</h2>
+        <ol class="grid steps">
+          <li>
+            <h3>Ask</h3>
+            <p>Pick collections, read or write, a duration, and say why.</p>
+          </li>
+          <li>
+            <h3>Approve</h3>
+            <p>
+              The right people approve, step by step. A step can require a
+              6-digit code. Nobody approves their own request.
+            </p>
+          </li>
+          <li>
+            <h3>Connect</h3>
+            <p>
+              A temporary MongoDB user with only those rights. The password is
+              shown once.
+            </p>
+          </li>
+          <li>
+            <h3>It ends</h3>
+            <p>
+              The user is removed and its running queries stop. Open
+              connections stop working too.
+            </p>
+          </li>
+        </ol>
+      </section>
+
+      <section class="wrap" id="features">
+        <h2>Features</h2>
+        <ul class="grid">
+          <li>
+            <h3>Company login</h3>
+            <p>
+              Entra ID, Google Workspace or any OpenID Connect provider. Entra
+              ID and Google are not yet tested with a real tenant.
+            </p>
+          </li>
+          <li>
+            <h3>Your groups</h3>
+            <p>Use the groups you already have, plus local groups.</p>
+          </li>
+          <li>
+            <h3>Clear policies</h3>
+            <p>Who may ask for which collections, how long, and who approves.</p>
+          </li>
+          <li>
+            <h3>Many databases</h3>
+            <p>Single servers, replica sets and sharded clusters.</p>
+          </li>
+          <li>
+            <h3>Audit log</h3>
+            <p>Every login, change, approval and temporary user.</p>
+          </li>
+          <li>
+            <h3>Notifications</h3>
+            <p>In the app and by email.</p>
+          </li>
+        </ul>
+      </section>
+
+      <section class="wrap" id="security">
+        <h2>Security</h2>
+        <ul class="list">
+          <li>Database passwords are stored encrypted and never shown again.</li>
+          <li>Temporary passwords are shown once and never stored.</li>
+          <li>TLS to your databases, unless an admin turns it off.</li>
+          <li>Logs hold no passwords, tokens or connection strings.</li>
+          <li>
+            The admin user you give it cannot read data by itself, but it can
+            create users with any right. Protect leasegate like a database
+            administrator.
+          </li>
+        </ul>
+      </section>
+
+      <section class="wrap">
+        <h2>Not there yet</h2>
+        <p>
+          Docker image, MongoDB Atlas, approving one exact query, Prometheus and
+          OpenTelemetry, chat notifications and login without SSO.
+        </p>
+      </section>
+    </main>
+
+    <footer class="wrap">
+      <p><a href="https://github.com/bdemirpolat/leasegate/blob/master/LICENSE">MIT license</a>: free for everyone. MongoDB is a trademark of MongoDB, Inc.; this project is not affiliated with it.</p>
+    </footer>
+  </body>
+</html>

@@ -1,0 +1,278 @@
+package service
+
+import (
+	"context"
+	"crypto/rand"
+	"errors"
+	"fmt"
+	"slices"
+	"time"
+
+	"go.mongodb.org/mongo-driver/v2/bson"
+	"go.mongodb.org/mongo-driver/v2/mongo"
+
+	"github.com/bdemirpolat/leasegate/internal/config"
+	"github.com/bdemirpolat/leasegate/internal/model"
+	"github.com/bdemirpolat/leasegate/internal/secret"
+	"github.com/bdemirpolat/leasegate/internal/target"
+)
+
+const checkDeadline = time.Minute
+
+// SaveClusterInput is the body of POST /api/clusters and PUT /api/clusters/{id}.
+type SaveClusterInput struct {
+	Name        string   `json:"name" validate:"required,max=60"`
+	URI         string   `json:"uri" validate:"omitempty,startswith=mongodb://|startswith=mongodb+srv://,max=2000"` // empty in a change: keep the old one
+	AllowedIDPs []string `json:"allowed_idps" validate:"required,min=1,max=50,unique"`
+	Managers    []string `json:"managers" validate:"max=50,unique"` // group ids
+	// KeepPassword keeps the password of the connection string. By default
+	// leasegate changes it to a random one that nobody knows.
+	KeepPassword bool `json:"keep_password"`
+	AllowNoTLS   bool `json:"allow_no_tls"`
+}
+
+// AddClusterInput is the body of POST /api/clusters.
+type AddClusterInput struct {
+	ID string `json:"id" validate:"required,alphanum,lowercase,max=30"`
+	SaveClusterInput
+}
+
+// SaveClusterResult has the steps of the admin user check. The cluster is
+// saved only if all of them passed.
+type SaveClusterResult struct {
+	Saved bool          `json:"saved"`
+	Steps []target.Step `json:"steps"`
+}
+
+// Cluster is a cluster as admins and its managers see it, without the URI.
+type Cluster struct {
+	ID          string   `json:"id"`
+	Name        string   `json:"name"`
+	AllowedIDPs []string `json:"allowed_idps"`
+	Managers    []string `json:"managers"`
+	NoTLS       bool     `json:"no_tls"`
+}
+
+// ListClusters returns the clusters the actor manages.
+func (s *Service) ListClusters(ctx context.Context, actor model.User) ([]Cluster, error) {
+	managed, err := s.managedClusters(ctx, actor)
+	if err != nil {
+		return nil, err
+	}
+	list := make([]Cluster, len(managed))
+	for i, c := range managed {
+		list[i] = Cluster{ID: c.ID, Name: c.Name, AllowedIDPs: c.AllowedIDPs, Managers: c.Managers, NoTLS: c.NoTLS}
+	}
+	return list, nil
+}
+
+// AddCluster checks the admin user of a cluster and saves it.
+func (s *Service) AddCluster(ctx context.Context, actor model.User, in AddClusterInput) (SaveClusterResult, error) {
+	if !actor.IsAdmin {
+		return SaveClusterResult{}, errForbidden
+	}
+	if in.URI == "" {
+		return SaveClusterResult{}, errNoURI
+	}
+	return s.saveCluster(ctx, actor, in.ID, in.SaveClusterInput, func(ctx context.Context, doc model.Cluster) error {
+		_, err := s.db.Collection(model.ClusterCollection).InsertOne(ctx, doc)
+		if mongo.IsDuplicateKeyError(err) {
+			return errClusterExists
+		}
+		return err
+	})
+}
+
+// UpdateCluster changes a cluster. Users of an IdP that is no longer allowed
+// lose their access at once.
+func (s *Service) UpdateCluster(ctx context.Context, actor model.User, id string, in SaveClusterInput) (SaveClusterResult, error) {
+	if !actor.IsAdmin {
+		return SaveClusterResult{}, errForbidden
+	}
+	old, err := findOne[model.Cluster](ctx, s.db.Collection(model.ClusterCollection), id)
+	if err != nil {
+		return SaveClusterResult{}, err
+	}
+	res, err := s.saveCluster(ctx, actor, id, in, func(ctx context.Context, doc model.Cluster) error {
+		if doc.URI == nil {
+			doc.URI, doc.NextURI, doc.NoTLS = old.URI, old.NextURI, old.NoTLS
+		} else if err := s.checkMove(ctx, old, in.URI); err != nil {
+			return err
+		}
+		if _, err := s.db.Collection(model.ClusterCollection).ReplaceOne(ctx, bson.D{{Key: "_id", Value: id}}, doc); err != nil {
+			return err
+		}
+		return s.endAccess(ctx, bson.D{
+			{Key: "cluster_id", Value: id},
+			{Key: "requester.idp_id", Value: bson.D{{Key: "$nin", Value: in.AllowedIDPs}}},
+		}, "The identity provider is no longer allowed for this database.")
+	})
+	s.wakeRevoker()
+	return res, err
+}
+
+func (s *Service) saveCluster(ctx context.Context, actor model.User, id string, in SaveClusterInput,
+	write func(ctx context.Context, doc model.Cluster) error) (SaveClusterResult, error) {
+	idps, err := s.findIDPs(ctx, bson.D{{Key: "_id", Value: bson.D{{Key: "$in", Value: in.AllowedIDPs}}}})
+	if err != nil {
+		return SaveClusterResult{}, err
+	}
+	if len(idps) != len(in.AllowedIDPs) {
+		return SaveClusterResult{}, errIDPNotAvailable
+	}
+	if err := s.checkGroups(ctx, in.Managers, in.AllowedIDPs); err != nil {
+		return SaveClusterResult{}, err
+	}
+	doc := model.Cluster{ID: id, Name: in.Name, AllowedIDPs: in.AllowedIDPs, Managers: append([]string{}, in.Managers...)}
+	res := SaveClusterResult{Steps: []target.Step{}}
+	if in.URI != "" {
+		cluster, err := target.Connect(in.URI)
+		if err != nil {
+			return SaveClusterResult{}, errBadURI
+		}
+		defer cluster.Close(ctx)
+		// An unencrypted connection to this computer never leaves it.
+		doc.NoTLS = slices.ContainsFunc(cluster.PlainHosts(), func(h string) bool { return !config.IsLoopback(h) })
+		if doc.NoTLS && !in.AllowNoTLS {
+			return SaveClusterResult{}, errTLSRequired
+		}
+		checkCtx, cancel := context.WithTimeout(ctx, checkDeadline)
+		defer cancel()
+		steps, ok := cluster.Check(checkCtx, !in.KeepPassword)
+		res.Steps = steps
+		if !ok {
+			return res, nil
+		}
+		doc.URI = s.box.Seal([]byte(in.URI), secret.ClusterURI, id)
+		if !in.KeepPassword {
+			// Saved before the change, so a crash cannot lock us out.
+			doc.NextURI = s.box.Seal([]byte(target.WithPassword(in.URI, rand.Text())), secret.ClusterURI, id)
+		}
+	}
+	err = s.inTx(ctx, func(ctx context.Context) error {
+		if err := write(ctx, doc); err != nil {
+			var svcErr *Error
+			if errors.As(err, &svcErr) {
+				return err
+			}
+			return fmt.Errorf("save cluster %s: %w", id, err)
+		}
+		event := byUser(actor, model.ActionClusterSaved)
+		event.Target, event.ClusterID = id, id
+		if in.URI != "" && doc.NoTLS {
+			event.Details = "Without TLS."
+		}
+		return s.audit(ctx, event)
+	})
+	res.Saved = err == nil
+	if res.Saved && in.URI != "" && !in.KeepPassword {
+		res.Steps = append(res.Steps, s.changeAdminPassword(ctx, id))
+	}
+	return res, err
+}
+
+// changeAdminPassword reports the password change of a new connection string.
+// withCluster does the change, and tries again at every use until it works.
+func (s *Service) changeAdminPassword(ctx context.Context, id string) target.Step {
+	step := target.Step{Name: "Change the admin password to a random one"}
+	err := s.withCluster(ctx, id, func(*target.Cluster) error { return nil })
+	if err == nil {
+		var doc model.Cluster
+		if doc, err = findOne[model.Cluster](ctx, s.db.Collection(model.ClusterCollection), id); err == nil && doc.NextURI == nil {
+			return step
+		}
+	}
+	if err != nil {
+		s.log.Log(ctx, retryLevel(err), "change admin password failed, trying again at the next use", "cluster", id, "error", err)
+	}
+	step.Error = "not done yet, it is tried again at the next use"
+	return step
+}
+
+// checkMove refuses other servers while temporary users exist on the old ones,
+// because then nobody could remove them. A new password is always fine.
+func (s *Service) checkMove(ctx context.Context, old model.Cluster, newURI string) error {
+	same := false
+	err := s.withCluster(ctx, old.ID, func(cluster *target.Cluster) error {
+		same = cluster.SameServers(newURI)
+		return nil
+	})
+	if err != nil || same {
+		return err
+	}
+	n, err := s.db.Collection(model.GrantCollection).CountDocuments(ctx, bson.D{{Key: "cluster_id", Value: old.ID}, {Key: "removed_at", Value: nil}})
+	if err != nil {
+		return fmt.Errorf("count open grants: %w", err)
+	}
+	if n > 0 {
+		return errClusterInUse
+	}
+	return nil
+}
+
+// withCluster connects to a cluster with its admin user, runs fn and closes
+// the connection. It is the only place that opens the stored connection string,
+// which never leaves this function (design 9.1).
+func (s *Service) withCluster(ctx context.Context, id string, fn func(*target.Cluster) error) (err error) {
+	defer func(start time.Time) { s.logCall(ctx, "cluster", start, err, "cluster", id) }(time.Now())
+	doc, err := findOne[model.Cluster](ctx, s.db.Collection(model.ClusterCollection), id)
+	if err != nil {
+		return err
+	}
+	connect := func(sealed []byte) (*target.Cluster, error) {
+		uri, err := s.box.Open(sealed, secret.ClusterURI, id)
+		if err != nil {
+			return nil, fmt.Errorf("decrypt connection string of %s (was LEASEGATE_SECRET_KEY changed?): %w", id, err)
+		}
+		cluster, err := target.Connect(string(uri))
+		if err != nil {
+			return nil, fmt.Errorf("connect to %s: %w", id, err)
+		}
+		return cluster, nil
+	}
+	cluster, err := connect(doc.URI)
+	if err != nil {
+		return err
+	}
+	defer cluster.Close(ctx)
+	if doc.NextURI != nil {
+		next, err := connect(doc.NextURI)
+		if err != nil {
+			return err
+		}
+		defer next.Close(ctx)
+		if cluster, err = s.usePassword(ctx, doc, cluster, next); err != nil {
+			return err
+		}
+	}
+	return fn(cluster)
+}
+
+// usePassword finishes a password change, also one that a crash cut off. It
+// returns the connection that works: next when its password is in MongoDB,
+// else old, and then the change stays open for the next use.
+func (s *Service) usePassword(ctx context.Context, doc model.Cluster, old, next *target.Cluster) (*target.Cluster, error) {
+	if next.Ping(ctx) != nil {
+		err := old.ChangePasswordTo(ctx, next)
+		if err == nil {
+			err = next.Ping(ctx)
+		}
+		if err != nil {
+			s.log.Log(ctx, retryLevel(err), "change admin password failed, trying again at the next use", "cluster", doc.ID, "error", err)
+			return old, nil
+		}
+	}
+	err := s.inTx(ctx, func(ctx context.Context) error {
+		res, err := s.db.Collection(model.ClusterCollection).UpdateOne(ctx,
+			bson.D{{Key: "_id", Value: doc.ID}, {Key: "next_uri", Value: doc.NextURI}},
+			bson.D{{Key: "$set", Value: bson.D{{Key: "uri", Value: doc.NextURI}}}, {Key: "$unset", Value: bson.D{{Key: "next_uri", Value: ""}}}})
+		if err != nil {
+			return fmt.Errorf("save new admin password of %s: %w", doc.ID, err)
+		}
+		if res.MatchedCount == 0 { // done by another request
+			return nil
+		}
+		return s.audit(ctx, model.AuditEvent{Actor: model.ActorSystem, Action: model.ActionPasswordChanged, Target: doc.ID, ClusterID: doc.ID})
+	})
+	return next, err
+}

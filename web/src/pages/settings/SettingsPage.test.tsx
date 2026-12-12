@@ -1,0 +1,47 @@
+import { screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { expect, test } from 'vitest'
+import { emailHandlers, systemHandlers } from '../../api/settings.mocks'
+import { renderWithQuery } from '../../test/render'
+import { server } from '../../test/server'
+import { SettingsPage } from './SettingsPage'
+
+test('an admin turns email on and sees why a test failed', async () => {
+  const user = userEvent.setup()
+  const { handlers, sent } = emailHandlers()
+  server.use(...handlers, ...systemHandlers().handlers)
+  renderWithQuery(<SettingsPage address="admin@example.com" />)
+
+  await screen.findByText('Email is off.')
+  expect(screen.queryByRole('button', { name: 'Send test email' })).toBeNull()
+  await user.type(screen.getByLabelText('Mail server'), 'smtp.example.com')
+  await user.type(screen.getByLabelText('User name'), 'jit')
+  await user.type(screen.getByLabelText('Password'), 'mail-password')
+  await user.type(screen.getByLabelText('Sender'), 'jit@example.com')
+  await user.click(screen.getByRole('button', { name: 'Save' }))
+
+  await screen.findByText('Email is on.')
+  expect(sent[0]).toMatchObject({ port: 587, tls: 'starttls' })
+  expect(screen.getByLabelText('Password')).toHaveProperty('value', '')
+
+  await user.click(screen.getByRole('button', { name: 'Send test email' }))
+  const alert = await screen.findByRole('alert')
+  expect(alert.textContent).toContain('535 wrong password')
+})
+
+test('an admin turns debug mode on and off', async () => {
+  const user = userEvent.setup()
+  const { handlers, sent } = systemHandlers()
+  server.use(...handlers, ...emailHandlers().handlers)
+  renderWithQuery(<SettingsPage address="admin@example.com" />)
+
+  await screen.findByText('Debug mode is off.')
+  await screen.findByText('Version: v1.2.3')
+  await user.selectOptions(screen.getByLabelText('Debug mode for'), '8 hours')
+  await user.click(screen.getByRole('button', { name: 'Turn on' }))
+  await screen.findByText(/Debug mode is on until/)
+  // Email is off, so the only "Turn off" is the one of debug mode.
+  await user.click(screen.getByRole('button', { name: 'Turn off' }))
+  await screen.findByText('Debug mode is off.')
+  expect(sent).toEqual([8, 0])
+})

@@ -1,0 +1,72 @@
+/* Design tokens: the only place for colors, spacing, radius and font sizes. */
+:root {
+  color-scheme: light dark; /* native controls and scrollbars */
+
+  --font-sans:
+    ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+
+  --text-xs: 0.75rem;
+  --text-sm: 0.875rem;
+  --text-md: 1rem;
+  --text-lg: 1.25rem;
+  --text-xl: 1.5rem;
+
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-6: 1.5rem;
+  --space-8: 2rem;
+
+  --radius: 0.375rem;
+  --border: 1px solid var(--color-border);
+  --focus-ring: 0 0 0 3px var(--color-focus);
+  --qr-size: 12rem;
+  --qr-light: #ffffff; /* the same in dark mode: scanners need it */
+  --qr-dark: #000000;
+  --card-width: 28rem;
+  --form-width: 40rem;
+  --wide-form-width: 64rem;
+  --page-width: 72rem;
+
+  --color-bg: #f6f8fa;
+  --color-surface: #ffffff;
+  --color-border: #d0d7de;
+  --color-text: #1b1f23;
+  --color-text-muted: #57606a;
+  --color-brand: #13623f;
+  --color-brand-hover: #0e4d31;
+  --color-on-brand: #ffffff;
+  --color-focus: rgb(19 98 63 / 35%);
+  --color-danger-text: #a40e26;
+  --color-danger-bg: #ffebe9;
+  --color-danger-border: #ff818266;
+  --color-info: #0969da;
+  --color-info-bg: #eef6ff;
+  --color-info-border: #54aeff66;
+  --color-overlay: rgb(15 18 20 / 50%);
+  --shadow-card: 0 1px 3px rgb(31 35 40 / 12%);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --color-bg: #0f1214;
+    --color-surface: #161b1f;
+    --color-border: #30363d;
+    --color-text: #e6edf3;
+    --color-text-muted: #9198a1;
+    --color-brand: #2f9e66;
+    --color-brand-hover: #3fb97a;
+    --color-on-brand: #ffffff;
+    --color-focus: rgb(63 185 122 / 40%);
+    --color-danger-text: #ff9492;
+    --color-danger-bg: #2d1214;
+    --color-danger-border: #f8514966;
+    --color-info: #58a6ff;
+    --color-info-bg: #111d2e;
+    --color-info-border: #388bfd66;
+    --color-overlay: rgb(0 0 0 / 65%);
+    --shadow-card: 0 1px 3px rgb(0 0 0 / 40%);
+  }
+}

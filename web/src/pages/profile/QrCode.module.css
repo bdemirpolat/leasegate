@@ -1,0 +1,16 @@
+.qr {
+  display: block;
+  inline-size: var(--qr-size);
+  max-inline-size: 100%;
+  block-size: auto;
+  border-radius: var(--radius);
+}
+
+/* Scanners need dark on light, also in dark mode. */
+.light {
+  fill: var(--qr-light);
+}
+
+.dark {
+  fill: var(--qr-dark);
+}

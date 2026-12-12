@@ -1,0 +1,74 @@
+import { useQuery } from '@tanstack/react-query'
+import { useChange } from './change'
+import { api } from './client'
+
+export type EmailTLS = 'starttls' | 'tls' | 'none'
+
+/** The mail server. The password is never sent to the browser. */
+export type EmailSettings = {
+  configured: boolean
+  host: string
+  port: number
+  tls: EmailTLS | ''
+  username: string
+  from: string
+  has_password: boolean
+}
+
+/** An empty password keeps the stored one. */
+export type SaveEmailInput = {
+  host: string
+  port: number
+  tls: EmailTLS
+  username: string
+  password: string
+  from: string
+}
+
+/** Read-only values of the server, and debug mode. */
+export type SystemSettings = {
+  version: string
+  public_url: string
+  listen: string
+  debug_until: string | null
+  /** LEASEGATE_LOG_LEVEL, or ''. When set it wins over debug mode. */
+  log_level_env: 'info' | 'debug' | ''
+}
+
+export const settingsKeys = {
+  email: ['settings', 'email'] as const,
+  system: ['settings', 'system'] as const,
+}
+
+export function useSystemSettings() {
+  return useQuery({
+    queryKey: settingsKeys.system,
+    queryFn: () => api.get<SystemSettings>('/api/settings/system'),
+  })
+}
+
+/** 0 hours turns debug mode off. */
+export function useSetDebug() {
+  return useChange((hours: number) => api.put('/api/settings/debug', { hours }))
+}
+
+export function useEmailSettings() {
+  return useQuery({
+    queryKey: settingsKeys.email,
+    queryFn: () => api.get<EmailSettings>('/api/settings/email'),
+  })
+}
+
+export function useSaveEmail() {
+  return useChange((input: SaveEmailInput) =>
+    api.put('/api/settings/email', input),
+  )
+}
+
+export function useDeleteEmail() {
+  return useChange(() => api.delete('/api/settings/email'))
+}
+
+export function useTestEmail() {
+  return useChange(() => api.post('/api/settings/email/test'))
+}

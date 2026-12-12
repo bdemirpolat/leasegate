@@ -1,0 +1,188 @@
+# leasegate
+
+**Just-in-time access for MongoDB.** Nobody keeps permanent access to
+production data. People ask for access when they need it, other people approve
+it, and the access ends by itself.
+
+leasegate is open source (MIT) and runs on your own servers.
+
+Website: <https://bdemirpolat.github.io/leasegate/>
+
+> **Status: early development. Not released, not ready for production.**
+> The main flow works and is tested on MongoDB 8.0. There is no Docker image
+> yet. See [what is missing](#not-there-yet).
+
+## The problem it solves
+
+Developers often keep a production password "just in case". It never expires,
+it is shared in chats, and nobody knows who used it for what.
+
+With leasegate there is no permanent password. Each access has a person, a
+reason, an approval, an end time and a line in the audit log.
+
+## How it works
+
+1. A developer asks for access: which collections, read or write, how long,
+   and why.
+2. The approvers in the policy approve it, step by step.
+3. The developer takes the access. leasegate creates a temporary MongoDB user
+   with only those rights and shows the password once.
+4. When the time is over, leasegate removes the user and stops its running
+   queries. Open connections stop working too.
+
+## Features
+
+- **Login with your company account:** Microsoft Entra ID, Google Workspace or
+  any OpenID Connect provider. Several providers at the same time.
+  Entra ID and Google are not yet tested with a real tenant.
+- **Your groups:** synced from Entra ID and Google, read at login from other
+  OpenID Connect providers, plus local groups.
+- **Policies:** who may ask for which collections, for how long, and who
+  approves. Several approval steps. Nobody approves their own request.
+- **6-digit code:** a step can ask the approver for a code from an
+  authenticator app.
+- **Many databases:** single servers, replica sets and sharded clusters. Each
+  one has its own allowed login providers and managers.
+- **Temporary users:** exactly the approved collections and actions. They can
+  be ended early, and they end when the person loses the right.
+- **Notifications:** in the app and by email.
+- **Audit log:** every login, change, approval and temporary user.
+- **For operators:** health checks, JSON logs, debug mode from the web app.
+
+## Not there yet
+
+- Docker image and ready compose file
+- MongoDB Atlas
+- Approving one exact query that leasegate runs for you
+- Prometheus metrics, OpenTelemetry and a monitoring page
+- Slack, Teams and Telegram notifications
+- Login without SSO
+
+## Security
+
+- Database passwords and client secrets are stored encrypted, with a key that
+  is not in the database. They are never shown again.
+- The admin password of a managed database is changed to a random one that
+  only leasegate knows (you can turn this off).
+- TLS is required to managed databases, unless an admin turns it off.
+- Temporary passwords are shown once and never stored.
+- Logs hold no passwords, tokens or connection strings.
+
+**Protect leasegate like a database administrator.** The admin user you give
+it cannot read data by itself, but it can create users and give them any
+right.
+
+The design and its reasons are in [docs/design.md](docs/design.md).
+
+## What you need
+
+- A MongoDB **replica set or sharded cluster** for leasegate's own data (one
+  member is enough). A standalone server does not work.
+- The databases to manage, with access control turned on.
+- An OpenID Connect provider.
+- A public `https` address. `http` works only on `localhost`.
+
+### The admin user of a managed database
+
+Create it in `mongosh`, as an administrator, with your own password:
+
+```js
+const admin = db.getSiblingDB("admin");
+admin.createRole({
+  role: "leasegateAdmin",
+  privileges: [
+    {
+      resource: { db: "", collection: "" },
+      actions: [
+        "createUser", "dropUser", "createRole", "dropRole",
+        "grantRole", "revokeRole", "viewUser", "viewRole",
+        "changeOwnPassword",
+      ],
+    },
+    {
+      resource: { cluster: true },
+      actions: ["inprog", "killop", "invalidateUserCache"],
+    },
+    // Only for sharded clusters:
+    // { resource: { db: "config", collection: "mongos" }, actions: ["find"] },
+  ],
+  roles: [],
+});
+admin.createUser({ user: "leasegate", pwd: passwordPrompt(), roles: ["leasegateAdmin"] });
+```
+
+When you add the database, leasegate tests every step with a test user and
+shows what fails.
+
+### Settings
+
+Everything else is set in the web app.
+
+| Variable | Meaning |
+|---|---|
+| `LEASEGATE_DATABASE_URI` | required. leasegate's own database |
+| `LEASEGATE_SECRET_KEY` or `_FILE` | required. 32 bytes in base64: `openssl rand -base64 32`. Keep a copy: without it, stored secrets are lost |
+| `LEASEGATE_PUBLIC_URL` | required. The address people open |
+| `LEASEGATE_DATABASE_NAME` | default `leasegate` |
+| `LEASEGATE_LISTEN` | default `:8080` |
+| `LEASEGATE_TRUSTED_PROXIES` | IP ranges of your reverse proxy, so limits see the real client address |
+| `LEASEGATE_LOG_LEVEL` | `info` or `debug`. If set, it wins over the web app |
+
+## Try it on your computer
+
+Needs Go, Node.js 24 and Docker.
+
+```sh
+docker compose up -d --wait   # MongoDB replica set and two test login servers
+cd web && npm ci && npm run build && cd ..
+openssl rand -base64 32 > .dev-secret-key   # once; keep it
+LEASEGATE_DATABASE_URI='mongodb://root:root@localhost:27017/?replicaSet=rs0' \
+LEASEGATE_PUBLIC_URL=http://localhost:8080 \
+LEASEGATE_SECRET_KEY="$(cat .dev-secret-key)" \
+  go run ./cmd/leasegate       # http://localhost:8080
+```
+
+On first start the server log shows a setup token. Open the app, enter it,
+choose "Other OpenID Connect provider" and use the values at the top of
+`dev/dex.yaml`. Log in as `admin@example.com` (password `password`).
+
+To try the whole flow, start two databases with made-up data:
+
+```sh
+docker compose --profile demo up -d --wait
+```
+
+Add them in the app with the connection strings at the top of
+`docker-compose.yml`. Then log in once as `lead`, `dba`, `dev` and `hr`
+(`@example.com`, same password): a group appears after its first member has
+logged in. Now you can write a policy as `admin` and ask for access as `dev`.
+
+For web development with hot reload, also run `cd web && npm run dev` and open
+http://localhost:5173 (then set `LEASEGATE_PUBLIC_URL=http://localhost:5173`).
+It sends `/api` calls to the Go server.
+
+## Running it
+
+- `GET /livez` says the process runs. `GET /readyz` says the database answers.
+  `leasegate health` calls `/readyz`, for Docker's `HEALTHCHECK`.
+- Logs are JSON lines on standard output. **Set a size limit** where you start
+  the server; the Settings page shows the options. All log events are listed in
+  [docs/log-events.md](docs/log-events.md).
+- **Nobody can log in** (for example an expired client secret): run
+  `leasegate repair-idp` on the server and follow the line it prints.
+
+### Changing the secret key
+
+Stop all servers, then run once:
+
+```sh
+openssl rand -base64 32 > new-secret-key   # keep this file safe
+LEASEGATE_NEW_SECRET_KEY_FILE=new-secret-key leasegate change-key   # plus the normal settings
+```
+
+Then start the servers with the new key.
+
+## License
+
+[MIT](LICENSE). Anyone can use, change and share it, also in a company and in
+sold products. Keep the license text with copies. There is no warranty.

@@ -1,0 +1,160 @@
+/* Colors are the ones of the web app (web/src/styles/tokens.css). */
+:root {
+  color-scheme: light dark;
+  --bg: #f6f8fa;
+  --surface: #ffffff;
+  --border: #d0d7de;
+  --text: #1b1f23;
+  --muted: #57606a;
+  --brand: #13623f;
+  --on-brand: #ffffff;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0f1214;
+    --surface: #161b1f;
+    --border: #30363d;
+    --text: #e6edf3;
+    --muted: #9198a1;
+    --brand: #3fb97a;
+    --on-brand: #0f1214;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  line-height: 1.6;
+}
+
+a {
+  color: var(--brand);
+}
+
+.wrap {
+  max-width: 64rem;
+  margin: 0 auto;
+  padding: 1.5rem 1rem;
+}
+
+.top {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.top nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+}
+
+.top a {
+  text-decoration: none;
+}
+
+.brand {
+  font-weight: 700;
+}
+
+.hero {
+  text-align: center;
+  padding-block: 3rem;
+}
+
+h1 {
+  margin: 1rem auto;
+  max-width: 36rem;
+  font-size: clamp(1.75rem, 5vw, 2.75rem);
+  line-height: 1.2;
+}
+
+.lead {
+  max-width: 34rem;
+  margin: 0 auto 1.5rem;
+  color: var(--muted);
+  font-size: 1.125rem;
+}
+
+.badge {
+  display: inline-block;
+  margin: 0;
+  padding: 0.125rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 1rem;
+  font-size: 0.875rem;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.75rem;
+}
+
+.button {
+  padding: 0.5rem 1.25rem;
+  border: 1px solid var(--brand);
+  border-radius: 0.375rem;
+  background: var(--brand);
+  color: var(--on-brand);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.button.secondary {
+  background: transparent;
+  color: var(--brand);
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+  gap: 1rem;
+  padding: 0;
+  list-style: none;
+}
+
+.grid li {
+  padding: 1.25rem;
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  background: var(--surface);
+}
+
+.grid h3 {
+  margin: 0 0 0.25rem;
+}
+
+.grid p {
+  margin: 0;
+  color: var(--muted);
+}
+
+.steps {
+  grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));
+  counter-reset: step;
+}
+
+.steps h3::before {
+  counter-increment: step;
+  content: counter(step) '. ';
+  color: var(--brand);
+}
+
+.list {
+  padding-left: 1.25rem;
+}
+
+footer {
+  color: var(--muted);
+  font-size: 0.875rem;
+}
