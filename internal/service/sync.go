@@ -104,6 +104,9 @@ func (s *Service) syncIDP(ctx context.Context, event model.AuditEvent, doc model
 			if err != nil {
 				return fmt.Errorf("end sessions of %s: %w", u.ID.Hex(), err)
 			}
+			if _, err := s.db.Collection(model.AgentKeyCollection).DeleteMany(ctx, bson.D{{Key: "user_id", Value: u.ID}}); err != nil {
+				return fmt.Errorf("end agent keys of %s: %w", u.ID.Hex(), err)
+			}
 			if err := s.endAccess(ctx, bson.D{{Key: "requester.id", Value: u.ID}}, "The requester was removed from the identity provider."); err != nil {
 				return err
 			}

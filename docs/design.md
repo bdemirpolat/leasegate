@@ -369,6 +369,57 @@ be checked before we build it (section 11.7):
 | Teams | bot app from the company's Microsoft tenant | by their Entra ID user |
 | Telegram | bot token from BotFather | each user connects their own account once from their profile, because a bot cannot write first |
 
+### 4.7 Agents
+
+An agent is a program (for example a coding assistant) that works for one
+person. It asks for database access in that person's name, and it never gets
+more than the admin gives to agents.
+
+**Agent key**
+- A user makes a key on the profile page: a name, and a token shown once.
+  It needs a fresh login, lives for 30 days and is stored only as a hash.
+- The key works only on the MCP endpoint, never on the web API. So an agent
+  can do only what the tools below do. It cannot approve anything, cannot
+  manage anything (also when its owner is an admin), and sees only its own
+  requests.
+- The key ends, and all access from it, when the owner removes it, when the
+  owner is removed at the IdP, or when the IdP is turned off.
+
+**Policies**
+- A policy says who uses it: people (default), or agents. So an agent has no
+  access until an admin writes an agent policy. "Who can ask" are the groups
+  of the owners. It has its own collections, access, time and approval steps.
+- An agent policy has one of two kinds:
+  - **Temporary user** (`credential`): the agent gets a user and password,
+    like a person. MongoDB limits the collections, access and time.
+  - **Queries only** (`query`): the agent never gets a password. It sends one
+    query at a time and leasegate runs it.
+- The owner cannot approve the request of their own agent.
+
+**Queries through leasegate**
+1. The agent asks for access, people approve. The time starts at the first
+   query.
+2. For each query leasegate makes a temporary user with the request's rights,
+   runs the query as that user and removes the user. MongoDB enforces the
+   rights; we do not parse queries. A read runs as a read-only user, also in a
+   write request, so `$out` and `$merge` cannot write.
+3. A read returns at most 100 documents and 1 MB, and may run 10 seconds.
+4. A write (`insertMany`, `updateMany`, `deleteMany`) does not run. leasegate
+   counts the matching documents, and an approver of the request (not the
+   owner) approves or rejects that one query, with a code if a step of the
+   policy needs one. It runs once. It is never run again by itself.
+5. Every query is saved with its text, result count and who decided, and is
+   shown on the request page. The results are not saved. The query text is in
+   the metadata database, never in the server log.
+
+**MCP** (the common way agents use outside tools): `POST /mcp`, streamable
+HTTP without sessions or server messages, `Authorization: Bearer <key>`.
+Tools: `list_access`, `request_access`, `get_request`, `get_credentials`,
+`run_query`, `end_access`.
+
+**Not covered:** what the agent does with data after it reads it, and database
+passwords that the agent can find elsewhere (for example in a `.env` file).
+
 ## 5. Identity
 
 - **Many IdPs**: each IdP has a name, a short fixed id (like `acme`), a kind
@@ -1041,7 +1092,8 @@ No Redis: nothing here needs it.
    checks and idempotency (9.2 - 9.5), review of every log line, debug
    mode, log size limit, metrics and monitoring page, Docker image.
 2. **Phase 2**: query requests (dry run, run as requester rights, result to
-   requester), Atlas clusters.
+   requester), Atlas clusters. Agents (4.7) already have queries through
+   leasegate.
 3. **Phase 3**: Slack, Teams and Telegram notifications, "requester's manager" as an
    approval step (from the IdP manager field), SCIM, Okta group sync.
 4. **Phase 4**: break-glass access (emergency access without approval, with

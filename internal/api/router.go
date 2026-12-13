@@ -30,6 +30,7 @@ type Handler struct {
 	apiLimiter     *rateLimiter
 	requestLimiter *rateLimiter
 	checkLimiter   *rateLimiter
+	queryLimiter   *rateLimiter
 }
 
 // NewRouter returns the HTTP handler for the whole app. webApp is the built
@@ -46,6 +47,7 @@ func NewRouter(svc *service.Service, box *secret.Box, cfg config.Config, log *sl
 		apiLimiter:     newRateLimiter(300, time.Minute),
 		requestLimiter: newRateLimiter(30, time.Hour),
 		checkLimiter:   newRateLimiter(10, time.Minute),
+		queryLimiter:   newRateLimiter(30, time.Minute),
 	}
 	serverKey := func(*http.Request) string { return "server" }
 	ipKey := func(r *http.Request) string { return clientIP(r, h.trustedProxies) }
@@ -68,6 +70,9 @@ func NewRouter(svc *service.Service, box *secret.Box, cfg config.Config, log *sl
 	mux.HandleFunc("GET /api/me/authenticator", h.requireUser(h.GetAuthenticator))
 	mux.HandleFunc("POST /api/me/authenticator", h.requireUser(h.StartAuthenticator))
 	mux.HandleFunc("POST /api/me/authenticator/confirm", h.requireUser(h.ConfirmAuthenticator))
+	mux.HandleFunc("GET /api/me/agents", h.requireUser(h.ListAgents))
+	mux.HandleFunc("POST /api/me/agents", h.requireUser(h.CreateAgent))
+	mux.HandleFunc("DELETE /api/me/agents/{id}", h.requireUser(h.DeleteAgent))
 	mux.HandleFunc("GET /api/notifications", h.requireUser(h.ListNotifications))
 	mux.HandleFunc("POST /api/notifications/read", h.requireUser(h.ReadNotifications))
 	mux.HandleFunc("POST /api/notifications/{id}/read", h.requireUser(h.ReadNotifications))
@@ -82,6 +87,13 @@ func NewRouter(svc *service.Service, box *secret.Box, cfg config.Config, log *sl
 	mux.HandleFunc("POST /api/requests/{id}/take", h.requireUser(h.TakeAccess))
 	mux.HandleFunc("POST /api/requests/{id}/password", h.requireUser(h.NewPassword))
 	mux.HandleFunc("POST /api/requests/{id}/revoke", h.requireUser(h.RevokeAccess))
+
+	mux.HandleFunc("GET /api/requests/{id}/queries", h.requireUser(h.ListQueries))
+	mux.HandleFunc("POST /api/requests/{id}/queries/{query}/approve", h.requireUser(h.ApproveQuery))
+	mux.HandleFunc("POST /api/requests/{id}/queries/{query}/reject", h.requireUser(h.RejectQuery))
+
+	// Agents, with a key instead of a session.
+	mux.HandleFunc("/mcp", h.MCP)
 
 	mux.HandleFunc("GET /api/idps", h.requireUser(h.ListIDPs))
 	mux.HandleFunc("POST /api/idps", h.requireUser(h.AddIDP))

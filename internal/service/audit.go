@@ -33,7 +33,13 @@ func byUser(u model.User, action string) model.AuditEvent {
 
 // userName names a user in the audit log and in lists. The IdP id is part of
 // it, because two IdPs can have the same email.
-func userName(u model.User) string { return u.Email + " (" + u.IDPID + ")" }
+func userName(u model.User) string {
+	name := u.Email + " (" + u.IDPID + ")"
+	if u.Agent != nil {
+		name += ", agent " + u.Agent.Name
+	}
+	return name
+}
 
 // auditPage is how many events ListAudit returns at once.
 const auditPage = 100

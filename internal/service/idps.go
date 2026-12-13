@@ -187,6 +187,9 @@ func (s *Service) SetIDPEnabled(ctx context.Context, actor model.User, id string
 		if err != nil {
 			return fmt.Errorf("end sessions of IdP %s: %w", id, err)
 		}
+		if _, err := s.db.Collection(model.AgentKeyCollection).DeleteMany(ctx, bson.D{{Key: "idp_id", Value: id}}); err != nil {
+			return fmt.Errorf("end agent keys of IdP %s: %w", id, err)
+		}
 		return s.endAccess(ctx, bson.D{{Key: "requester.idp_id", Value: id}}, "The identity provider was turned off.")
 	})
 	if err != nil {

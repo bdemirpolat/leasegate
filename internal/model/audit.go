@@ -53,6 +53,12 @@ const (
 	ActionEmailChanged       = "email_settings_changed"
 	ActionGroupsSynced       = "groups_synced"
 	ActionUserGone           = "user_removed_at_idp"
+	ActionAgentCreated       = "agent_created"
+	ActionAgentRemoved       = "agent_removed"
+	ActionQueryRun           = "query_run"
+	ActionQueryProposed      = "query_proposed"
+	ActionQueryApproved      = "query_approved"
+	ActionQueryRejected      = "query_rejected"
 )
 
 // AuditEvent is one entry of the audit log.

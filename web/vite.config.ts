@@ -8,6 +8,7 @@ export default defineConfig({
     // The Go server (go run ./cmd/leasegate) answers API calls in development.
     proxy: {
       '/api': 'http://localhost:8080',
+      '/mcp': 'http://localhost:8080',
     },
   },
   test: {

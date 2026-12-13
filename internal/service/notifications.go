@@ -71,6 +71,14 @@ func (s *Service) notifyApprovers(ctx context.Context, req model.Request) error 
 			ids = append(ids, u.ID)
 		}
 	}
-	text := fmt.Sprintf("%s asks for %s access to %s for %d minutes.", req.Requester.Email, req.Access, strings.Join(req.Resources, ", "), req.Minutes)
+	text := fmt.Sprintf("%s asks for %s access to %s for %d minutes.", requesterName(req), req.Access, strings.Join(req.Resources, ", "), req.Minutes)
 	return s.notify(ctx, req.ID, text, ids...)
+}
+
+// requesterName names who asks, a person or their agent.
+func requesterName(r model.Request) string {
+	if r.Requester.Agent != "" {
+		return "The agent " + r.Requester.Agent + " of " + r.Requester.Email
+	}
+	return r.Requester.Email
 }

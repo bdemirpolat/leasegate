@@ -83,5 +83,9 @@ func (s *Service) userByHex(ctx context.Context, hex string) (model.User, error)
 }
 
 func personOf(u model.User) model.Person {
-	return model.Person{ID: u.ID, IDPID: u.IDPID, Email: u.Email, Name: u.Name}
+	p := model.Person{ID: u.ID, IDPID: u.IDPID, Email: u.Email, Name: u.Name}
+	if u.Agent != nil {
+		p.AgentID, p.Agent = u.Agent.ID, u.Agent.Name
+	}
+	return p
 }

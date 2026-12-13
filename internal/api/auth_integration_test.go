@@ -363,7 +363,7 @@ func (b *browser) do(method, path, body string) (int, string, string) {
 	if method == http.MethodPost || method == http.MethodPut || method == http.MethodPatch {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	res, err := b.client.Do(req)
+	res, err := b.client.Do(req) //nolint:gosec,nolintlint // our own test server; gosec reports this only in some runs
 	if err != nil {
 		b.t.Fatalf("%s %s: %v", method, path, err)
 	}

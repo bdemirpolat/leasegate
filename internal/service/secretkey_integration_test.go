@@ -57,4 +57,5 @@ func TestChangeSecretKey(t *testing.T) {
 	if n != 2 {
 		t.Fatalf("audit has %d key changes, want 2", n)
 	}
+	c.box = newBox // so the cleanup can remove the temporary user
 }

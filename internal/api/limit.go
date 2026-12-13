@@ -137,11 +137,15 @@ func isTrustedProxy(ip netip.Addr, trusted []netip.Prefix) bool {
 func (h *Handler) writeRateLimited(w http.ResponseWriter, r *http.Request, wait time.Duration) {
 	secs := max(1, int(math.Ceil(wait.Seconds())))
 	w.Header().Set("Retry-After", strconv.Itoa(secs))
-	h.writeError(w, r, &service.Error{
+	h.writeError(w, r, rateLimited(wait))
+}
+
+func rateLimited(wait time.Duration) *service.Error {
+	return &service.Error{
 		Status:  http.StatusTooManyRequests,
 		Code:    "rate_limited",
-		Message: "Too many requests. Try again in " + formatWait(secs) + ".",
-	})
+		Message: "Too many requests. Try again in " + formatWait(max(1, int(math.Ceil(wait.Seconds())))) + ".",
+	}
 }
 
 func formatWait(secs int) string {

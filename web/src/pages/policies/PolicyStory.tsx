@@ -23,7 +23,7 @@ export function PolicyStory({
       <ol className={styles.steps}>
         <li>
           <p>
-            Someone in{' '}
+            {p.agents ? 'An agent of someone in' : 'Someone in'}{' '}
             <Value>{p.requesters.map(groupLabel).join(' or ')}</Value> asks for
             access to <Value>{clusterName}</Value> and writes a reason.
           </p>
@@ -45,19 +45,40 @@ export function PolicyStory({
             </p>
           </li>
         ))}
+        {p.agents === 'query' ? (
+          <li>
+            <p>
+              The agent sends queries to leasegate and never gets a password.
+              The time starts at its first query.
+            </p>
+            <Muted>
+              A read returns at most 100 documents.
+              {write &&
+                ' Every write waits until an approver of this policy approves it.'}
+            </Muted>
+          </li>
+        ) : (
+          <li>
+            <p>
+              After the {p.steps.length > 1 && 'last '}approval, the{' '}
+              {p.agents ? 'agent' : 'person who asked'} takes the access within
+              24 hours.
+            </p>
+            <Muted>
+              leasegate makes a temporary MongoDB user. It can{' '}
+              {write ? 'use' : 'read'} the chosen collections and nothing else.
+            </Muted>
+          </li>
+        )}
         <li>
-          <p>
-            After the {p.steps.length > 1 && 'last '}approval, the person who
-            asked takes the access within 24 hours.
-          </p>
-          <Muted>
-            leasegate makes a temporary MongoDB user. It can{' '}
-            {write ? 'use' : 'read'} the chosen collections and nothing else.
-          </Muted>
-        </li>
-        <li>
-          <p>When the time is over, at most {time}, the user is removed.</p>
-          <Muted>Open connections stop working too.</Muted>
+          {p.agents === 'query' ? (
+            <p>When the time is over, at most {time}, no more queries run.</p>
+          ) : (
+            <>
+              <p>When the time is over, at most {time}, the user is removed.</p>
+              <Muted>Open connections stop working too.</Muted>
+            </>
+          )}
         </li>
       </ol>
       <Muted>

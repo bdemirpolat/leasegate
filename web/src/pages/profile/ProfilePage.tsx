@@ -5,6 +5,7 @@ import { Badge } from '../../components/Badge'
 import { Loaded } from '../../components/Loaded'
 import { Muted } from '../../components/Muted'
 import { Page, Panel } from '../../components/Page'
+import { AgentKeys } from './AgentKeys'
 import { ConfirmAuthenticator, StartAuthenticator } from './Authenticator'
 
 export function ProfilePage({ me }: { me: Me }) {
@@ -39,6 +40,9 @@ export function ProfilePage({ me }: { me: Me }) {
             )
           }
         </Loaded>
+      </Panel>
+      <Panel>
+        <AgentKeys />
       </Panel>
     </Page>
   )

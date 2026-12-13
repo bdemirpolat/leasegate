@@ -11,6 +11,15 @@ export const accessLabels: Record<Access, string> = {
 
 export type PolicyStep = { approvers: string[]; require_code: boolean }
 
+/** Who uses a policy: '' is people, the others are agents. */
+export type AgentMode = '' | 'credential' | 'query'
+
+export const agentModeLabels: Record<AgentMode, string> = {
+  '': 'People',
+  credential: 'Agents, with a temporary user',
+  query: 'Agents, queries through leasegate',
+}
+
 export type SavePolicyInput = {
   cluster_id: string
   name: string
@@ -19,6 +28,7 @@ export type SavePolicyInput = {
   access: Access
   max_minutes: number
   steps: PolicyStep[]
+  agents?: AgentMode
 }
 
 export type Policy = SavePolicyInput & {

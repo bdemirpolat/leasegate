@@ -1,0 +1,241 @@
+//go:build integration
+
+package service
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+	"time"
+
+	"go.mongodb.org/mongo-driver/v2/bson"
+
+	"github.com/bdemirpolat/leasegate/internal/model"
+	"github.com/bdemirpolat/leasegate/internal/target"
+)
+
+// agentOf makes a key for u and returns u as its agent sees itself.
+func (c *company) agentOf(u model.User, name string) model.User {
+	c.t.Helper()
+	key, err := c.CreateAgent(c.t.Context(), u, CreateAgentInput{Name: name})
+	c.want(err, nil)
+	agent, err := c.UserByAgentKey(c.t.Context(), key.Token)
+	c.want(err, nil)
+	return agent
+}
+
+// agentPolicy adds a policy that only agents can use.
+func (c *company) agentPolicy(mode, access string) {
+	c.t.Helper()
+	p := c.policy
+	p.Name, p.Agents, p.Access = "agents "+mode+" "+access, mode, access
+	p.Steps = p.Steps[:1] // leads
+	c.policyID, c.policy = c.newPolicy(p), p
+}
+
+// open asks as the agent and lets the lead approve.
+func (c *company) open(agent model.User, access string) string {
+	c.t.Helper()
+	id, err := c.ask(agent, access, 10)
+	c.want(err, nil)
+	c.want(c.approve(c.lead, id, ""), nil)
+	return id
+}
+
+func (c *company) query(agent model.User, id, operation, args string) (QueryResult, error) {
+	c.t.Helper()
+	in := RunQueryInput{}
+	c.want(json.Unmarshal([]byte(args), &in), nil)
+	in.RequestID, in.Operation, in.Database = id, operation, c.data.Name()
+	if in.Collection == "" {
+		in.Collection = "coupons"
+	}
+	return c.RunQuery(c.t.Context(), agent, in)
+}
+
+func (c *company) noQueryUsers() {
+	c.t.Helper()
+	n, err := c.db.Collection(model.GrantCollection).CountDocuments(c.t.Context(),
+		bson.D{{Key: "removed_at", Value: nil}, {Key: "end_status", Value: ""}})
+	c.want(err, nil)
+	if n != 0 {
+		c.t.Fatalf("%d query users are still there", n)
+	}
+}
+
+func TestAgentIsSeparateFromItsOwner(t *testing.T) {
+	c := newCompany(t)
+	ctx := t.Context()
+	peoplePolicy := c.policyID
+	c.admin.LoggedInAt = c.clock
+	adminAgent := c.agentOf(c.admin, "boss")
+	agent := c.agentOf(c.dev, "helper")
+
+	// A policy for people gives agents nothing, and the other way round.
+	_, err := c.ask(agent, model.AccessRead, 10)
+	c.want(err, errPolicyNotForYou)
+	c.agentPolicy(model.AgentCredential, model.AccessRead)
+	_, err = c.ask(c.dev, model.AccessRead, 10)
+	c.want(err, errPolicyNotForYou)
+	access, err := c.ListAccess(ctx, agent)
+	c.want(err, nil)
+	if len(access) != 1 || access[0].ID == peoplePolicy {
+		t.Fatalf("agent access = %+v, want only the agent policy", access)
+	}
+
+	id := c.open(agent, model.AccessRead)
+	// The owner cannot approve it, the owner cannot take it.
+	c.want(c.approve(c.dev, id, ""), errRequestChanged)
+	_, err = c.TakeAccess(ctx, c.dev, id)
+	c.want(err, errForbidden)
+	// Another agent, also of an admin, does not even see it.
+	for _, other := range []model.User{adminAgent, c.agentOf(c.dev, "second")} {
+		_, err = c.GetRequest(ctx, other, id)
+		c.want(err, errNotFound)
+	}
+	c.want(c.approve(adminAgent, id, ""), errNotFound)
+
+	cred, err := c.TakeAccess(ctx, agent, id)
+	c.want(err, nil)
+	c.want(c.read(c.login(cred), "coupons"), nil)
+	view, err := c.GetRequest(ctx, c.dev, id)
+	c.want(err, nil)
+	if view.Requester.Agent != "helper" || !view.CanRevoke || view.CanNewPassword {
+		t.Fatalf("owner view = %+v", view)
+	}
+
+	// Removing the key ends the access.
+	c.want(c.DeleteAgent(ctx, c.lead, agent.Agent.ID.Hex()), errNotFound) // not theirs
+	c.want(c.DeleteAgent(ctx, c.dev, agent.Agent.ID.Hex()), nil)
+	c.want(c.removeExpired(ctx, bson.D{}), nil)
+	c.wantGone(cred)
+	c.wantStatus(id, model.StatusRevoked)
+}
+
+func TestAgentKeyExpires(t *testing.T) {
+	c := newCompany(t)
+	ctx := t.Context()
+	key, err := c.CreateAgent(ctx, c.dev, CreateAgentInput{Name: "a"})
+	c.want(err, nil)
+	_, err = c.CreateAgent(ctx, c.dev, CreateAgentInput{Name: "a"})
+	c.want(err, errAgentExists)
+	c.clock = c.clock.Add(agentKeyLifetime)
+	_, err = c.UserByAgentKey(ctx, key.Token)
+	c.want(err, ErrNotAuthenticated)
+	_, err = c.CreateAgent(ctx, c.dev, CreateAgentInput{Name: "b"}) // the login is 30 days old
+	c.want(err, errLoginAgain)
+}
+
+func TestAgentReadQueries(t *testing.T) {
+	c := newCompany(t)
+	ctx := t.Context()
+	agent := c.agentOf(c.dev, "helper")
+	c.agentPolicy(model.AgentQuery, model.AccessRead)
+	for range target.MaxDocuments {
+		_, err := c.data.Collection("coupons").InsertOne(ctx, bson.D{{Key: "name", Value: "more"}})
+		c.want(err, nil)
+	}
+	id, err := c.ask(agent, model.AccessRead, 10)
+	c.want(err, nil)
+	_, err = c.query(agent, id, "find", `{}`)
+	c.want(err, errAccessNotOpen) // not approved yet
+	c.want(c.approve(c.lead, id, ""), nil)
+	_, err = c.TakeAccess(ctx, agent, id)
+	c.want(err, errQueryOnly) // never a password
+	_, err = c.query(c.dev, id, "find", `{}`)
+	c.want(err, errNotQueryAccess)
+
+	res, err := c.query(agent, id, "find", `{}`)
+	c.want(err, nil)
+	if res.Status != model.QueryDone || len(res.Result.Documents) != target.MaxDocuments || !res.Result.Truncated {
+		t.Fatalf("find = %s, %d documents, truncated %t", res.Status, len(res.Result.Documents), res.Result.Truncated)
+	}
+	c.wantStatus(id, model.StatusActive)
+	res, err = c.query(agent, id, "count", `{"filter":{"name":"coupons"}}`)
+	c.want(err, nil)
+	if res.Documents != 1 {
+		t.Fatalf("count = %d, want 1", res.Documents)
+	}
+	// MongoDB enforces the rights: another collection, $lookup into it, and
+	// writing with $out all fail, and the reason is told.
+	for _, q := range []struct{ op, args string }{
+		{"find", `{"collection":"customers"}`},
+		{"aggregate", `{"pipeline":[{"$lookup":{"from":"customers","pipeline":[],"as":"x"}}]}`},
+		{"aggregate", `{"pipeline":[{"$out":"copy"}]}`},
+	} {
+		res, err = c.query(agent, id, q.op, q.args)
+		c.want(err, nil)
+		if res.Status != model.QueryFailed || !strings.Contains(res.Error, "not allowed") || res.Result != nil {
+			t.Fatalf("%s %s = %+v, want refused", q.op, q.args, res.Query)
+		}
+	}
+	res, err = c.query(agent, id, "find", `{"filter":{"$nope":1}}`)
+	c.want(err, nil)
+	if res.Status != model.QueryFailed || !strings.Contains(res.Error, "$nope") {
+		t.Fatalf("bad filter = %+v", res.Query)
+	}
+	_, err = c.query(agent, id, "deleteMany", `{"filter":{}}`)
+	c.want(err, errReadOnly)
+	c.noQueryUsers()
+
+	list, err := c.ListQueries(ctx, c.lead, id)
+	c.want(err, nil)
+	if len(list) != 6 || list[5].Operation != "find" {
+		t.Fatalf("saved queries = %d", len(list))
+	}
+
+	c.clock = c.clock.Add(10 * time.Minute)
+	_, err = c.query(agent, id, "find", `{}`)
+	c.want(err, errAccessNotOpen)
+	c.want(c.removeExpired(ctx, bson.D{}), nil)
+	c.wantStatus(id, model.StatusExpired)
+}
+
+func TestAgentWritesNeedAPerson(t *testing.T) {
+	c := newCompany(t)
+	ctx := t.Context()
+	agent := c.agentOf(c.dev, "helper")
+	c.agentPolicy(model.AgentQuery, model.AccessWrite)
+	id := c.open(agent, model.AccessWrite)
+	coupons := c.data.Collection("coupons")
+	count := func(filter bson.D) int64 {
+		n, err := coupons.CountDocuments(ctx, filter)
+		c.want(err, nil)
+		return n
+	}
+
+	_, err := c.query(agent, id, "deleteMany", `{}`)
+	c.want(err, errBadQuery) // no filter
+	res, err := c.query(agent, id, "updateMany", `{"filter":{"name":"coupons"},"update":{"$set":{"used":true}}}`)
+	c.want(err, nil)
+	if res.Status != model.QueryPending || res.Matched != 1 || count(bson.D{{Key: "used", Value: true}}) != 0 {
+		t.Fatalf("write = %+v, want it to wait", res.Query)
+	}
+	queryID := res.ID.Hex()
+	view, err := c.GetRequest(ctx, c.lead, id)
+	c.want(err, nil)
+	if !view.CanDecide {
+		t.Fatal("the approver cannot decide")
+	}
+	c.want(c.ApproveQuery(ctx, c.dev, id, queryID, CodeInput{}), errNotApprover) // the owner
+	c.want(c.ApproveQuery(ctx, agent, id, queryID, CodeInput{}), errNotApprover)
+	c.want(c.ApproveQuery(ctx, c.lead, id, queryID, CodeInput{}), nil)
+	c.want(c.ApproveQuery(ctx, c.lead, id, queryID, CodeInput{}), errQueryChanged) // once
+	if count(bson.D{{Key: "used", Value: true}}) != 1 {
+		t.Fatal("the approved write did not run")
+	}
+
+	res, err = c.query(agent, id, "deleteMany", `{"filter":{}}`)
+	c.want(err, nil)
+	c.want(c.RejectQuery(ctx, c.lead, id, res.ID.Hex()), nil)
+	res, err = c.query(agent, id, "insertMany", `{"documents":[{"name":"new"}]}`)
+	c.want(err, nil)
+	c.want(c.EndAccess(ctx, agent, id), nil)
+	c.want(c.ApproveQuery(ctx, c.lead, id, res.ID.Hex(), CodeInput{}), errAccessNotOpen)
+	if count(bson.D{}) != 1 {
+		t.Fatalf("coupons = %d, want 1: nothing rejected or late may run", count(bson.D{}))
+	}
+	c.want(c.removeExpired(ctx, bson.D{}), nil)
+	c.wantStatus(id, model.StatusRevoked)
+	c.noQueryUsers()
+}

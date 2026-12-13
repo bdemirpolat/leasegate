@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useParams } from 'react-router'
 import { accessLabels } from '../../api/policies'
 import {
+  requesterName,
   useCancelRequest,
   useNewPassword,
   useRequest,
@@ -18,6 +19,7 @@ import { Page, Panel } from '../../components/Page'
 import { Countdown, TimeAgo } from '../../components/Time'
 import { ApproveDialog } from './ApproveDialog'
 import { CredentialsDialog } from './CredentialsDialog'
+import { Queries } from './Queries'
 import { RejectDialog } from './RejectDialog'
 import styles from './RequestPage.module.css'
 import { StatusBadge } from './StatusBadge'
@@ -56,7 +58,7 @@ function Content({ request: r }: { request: AccessRequest }) {
         <dl className={styles.details}>
           <dt>Requested by</dt>
           <dd>
-            {r.requester.email} ({r.requester.idp_id}),{' '}
+            {requesterName(r)} ({r.requester.idp_id}),{' '}
             <TimeAgo iso={r.created_at} />
           </dd>
           <dt>Collections</dt>
@@ -128,6 +130,7 @@ function Content({ request: r }: { request: AccessRequest }) {
           </FormButtons>
         )}
       </Panel>
+      {r.mode === 'query' && <Queries request={r} />}
       <Panel>
         <h2>Approval</h2>
         <Steps request={r} />
@@ -171,7 +174,7 @@ function Content({ request: r }: { request: AccessRequest }) {
           onClose={close}
         >
           <p>
-            The temporary user of {r.requester.email} for {what} is removed now.
+            The temporary user of {requesterName(r)} for {what} is removed now.
             Open connections and running queries stop.
           </p>
         </ConfirmDialog>

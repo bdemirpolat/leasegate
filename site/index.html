@@ -15,6 +15,7 @@
       <a class="brand" href="./">leasegate</a>
       <nav aria-label="Main">
         <a href="#how">How it works</a>
+        <a href="#agents">Agents</a>
         <a href="#features">Features</a>
         <a href="#security">Security</a>
         <a href="https://github.com/bdemirpolat/leasegate">GitHub</a>
@@ -69,6 +70,23 @@
         </ol>
       </section>
 
+      <section class="wrap" id="agents">
+        <h2>Access for agents</h2>
+        <p>
+          Coding assistants and other programs can ask for access over MCP, with
+          their own key. They get only what policies for agents give, and a
+          person approves every request.
+        </p>
+        <ul class="list">
+          <li>
+            The agent can send queries through leasegate and never see a
+            password. Every write then waits for a person.
+          </li>
+          <li>Or it gets a temporary user, like a person.</li>
+          <li>An agent can never approve anything.</li>
+        </ul>
+      </section>
+
       <section class="wrap" id="features">
         <h2>Features</h2>
         <ul class="grid">
@@ -93,7 +111,7 @@
           </li>
           <li>
             <h3>Audit log</h3>
-            <p>Every login, change, approval and temporary user.</p>
+            <p>Every login, change, approval, temporary user and agent query.</p>
           </li>
           <li>
             <h3>Notifications</h3>
@@ -120,7 +138,7 @@
       <section class="wrap">
         <h2>Not there yet</h2>
         <p>
-          Docker image, MongoDB Atlas, approving one exact query, Prometheus and
+          Docker image, MongoDB Atlas, approving one exact query for people, Prometheus and
           OpenTelemetry, chat notifications and login without SSO.
         </p>
       </section>

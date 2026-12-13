@@ -8,8 +8,10 @@ import {
 } from '../../api/groups'
 import {
   accessLabels,
+  agentModeLabels,
   useSavePolicy,
   type Access,
+  type AgentMode,
   type Policy,
   type PolicyStep,
   type SavePolicyInput,
@@ -46,6 +48,7 @@ export function PolicyForm({ policy, clusters, onClose }: Props) {
   const [access, setAccess] = useState<Access>(policy?.access ?? 'read')
   const [minutes, setMinutes] = useState(String(policy?.max_minutes ?? 60))
   const [steps, setSteps] = useState(policy?.steps ?? [emptyStep])
+  const [agents, setAgents] = useState<AgentMode>(policy?.agents ?? '')
   const cluster = clusters.find((c) => c.id === clusterID)
   const groupLabel = useGroupLabel()
   const options = groupOptions(
@@ -66,6 +69,7 @@ export function PolicyForm({ policy, clusters, onClose }: Props) {
     access,
     max_minutes: Number(minutes),
     steps,
+    agents,
   }
 
   return (
@@ -113,8 +117,26 @@ export function PolicyForm({ policy, clusters, onClose }: Props) {
                 />
               )}
             </Field>
+            <Field
+              label="Used by"
+              hint="Agents never get access from a policy for people."
+            >
+              {(control) => (
+                <select
+                  {...control}
+                  value={agents}
+                  onChange={(e) => setAgents(e.target.value as AgentMode)}
+                >
+                  {Object.entries(agentModeLabels).map(([value, label]) => (
+                    <option key={value} value={value}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </Field>
             <Choices
-              label="Who can ask"
+              label={agents ? 'Whose agents can ask' : 'Who can ask'}
               options={options}
               value={requesters}
               onChange={setRequesters}

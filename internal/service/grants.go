@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"go.mongodb.org/mongo-driver/v2/bson"
+	"go.mongodb.org/mongo-driver/v2/mongo"
 
 	"github.com/bdemirpolat/leasegate/internal/model"
 	"github.com/bdemirpolat/leasegate/internal/target"
@@ -37,8 +38,11 @@ func (s *Service) TakeAccess(ctx context.Context, actor model.User, id string) (
 	if err != nil {
 		return Credentials{}, err
 	}
-	if req.Requester.ID != v.ID {
+	if !v.is(req.Requester) {
 		return Credentials{}, errForbidden
+	}
+	if req.Mode == model.AgentQuery {
+		return Credentials{}, errQueryOnly
 	}
 	if req.Status != model.StatusApproved {
 		return Credentials{}, errRequestChanged
@@ -50,7 +54,7 @@ func (s *Service) TakeAccess(ctx context.Context, actor model.User, id string) (
 	if err != nil {
 		return Credentials{}, err
 	}
-	if err := v.covers(policy, req.Resources, req.Access, req.Minutes); err != nil {
+	if err := v.coversRequest(policy, req); err != nil {
 		return Credentials{}, err
 	}
 	var cred Credentials
@@ -128,7 +132,7 @@ func (s *Service) NewPassword(ctx context.Context, actor model.User, id string) 
 	if err != nil {
 		return Credentials{}, err
 	}
-	if req.Requester.ID != v.ID {
+	if !v.is(req.Requester) || req.Mode == model.AgentQuery {
 		return Credentials{}, errForbidden
 	}
 	if req.Status != model.StatusActive || req.EndNote != "" || req.ExpiresAt == nil || !req.ExpiresAt.After(s.now()) {
@@ -138,7 +142,7 @@ func (s *Service) NewPassword(ctx context.Context, actor model.User, id string) 
 	if err != nil {
 		return Credentials{}, err
 	}
-	if err := v.covers(policy, req.Resources, req.Access, req.Minutes); err != nil {
+	if err := v.coversRequest(policy, req); err != nil {
 		return Credentials{}, err
 	}
 	var cred Credentials
@@ -213,13 +217,10 @@ func (s *Service) replaceAccess(ctx context.Context, actor model.User, req model
 		URI: cluster.UserURI(grant.Username, password)}, nil
 }
 
+// undoReplace records that the new user was not created. Its grant stays, so
+// the request still ends at its time; the old user is already set to go.
 func (s *Service) undoReplace(ctx context.Context, actor model.User, req model.Request, grant model.Grant) error {
 	return s.inTx(ctx, func(ctx context.Context) error {
-		if _, err := s.db.Collection(model.GrantCollection).UpdateOne(ctx,
-			bson.D{{Key: "_id", Value: grant.ID}, {Key: "removed_at", Value: nil}},
-			bson.D{{Key: "$set", Value: bson.D{{Key: "expires_at", Value: s.now()}, {Key: "end_status", Value: ""}}}}); err != nil {
-			return fmt.Errorf("undo replaced grant: %w", err)
-		}
 		event := requestEvent(byUser(actor, model.ActionGrantFailed), req)
 		event.Details = grant.Username
 		return s.audit(ctx, event)
@@ -280,11 +281,13 @@ func (s *Service) endAccess(ctx context.Context, filter bson.D, note string) err
 	return nil
 }
 
-// expireGrants ends the grant of a request now.
+// expireGrants ends the grants of a request now. A grant without an end status
+// (a replaced or a query user) never changes the request.
 func (s *Service) expireGrants(ctx context.Context, requestID bson.ObjectID, endStatus string) error {
 	_, err := s.db.Collection(model.GrantCollection).UpdateMany(ctx,
 		bson.D{{Key: "request_id", Value: requestID}, {Key: "removed_at", Value: nil}},
-		bson.D{{Key: "$set", Value: bson.D{{Key: "expires_at", Value: s.now()}, {Key: "end_status", Value: endStatus}}}})
+		mongo.Pipeline{{{Key: "$set", Value: bson.D{{Key: "expires_at", Value: s.now()}, {Key: "end_status", Value: bson.D{
+			{Key: "$cond", Value: bson.A{bson.D{{Key: "$eq", Value: bson.A{"$end_status", ""}}}, "", endStatus}}}}}}}})
 	if err != nil {
 		return fmt.Errorf("end grant: %w", err)
 	}
@@ -344,19 +347,11 @@ func (s *Service) endLostRights(ctx context.Context) error {
 		return err
 	}
 	for _, r := range active {
-		user, err := s.user(ctx, r.Requester.ID)
+		covered, err := s.stillCovered(ctx, r)
 		if err != nil {
 			return err
 		}
-		v, err := s.viewer(ctx, user)
-		if err != nil {
-			return err
-		}
-		policy, err := findOne[model.Policy](ctx, s.db.Collection(model.PolicyCollection), r.PolicyID)
-		if err != nil && !errors.Is(err, errNotFound) {
-			return err
-		}
-		if err == nil && v.covers(policy, r.Resources, r.Access, r.Minutes) == nil {
+		if covered {
 			continue
 		}
 		err = s.inTx(ctx, func(ctx context.Context) error {
@@ -367,6 +362,33 @@ func (s *Service) endLostRights(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+// stillCovered is true when the requester could ask for this access today.
+func (s *Service) stillCovered(ctx context.Context, r model.Request) (bool, error) {
+	user, err := s.user(ctx, r.Requester.ID)
+	if err != nil {
+		return false, err
+	}
+	if !r.Requester.AgentID.IsZero() {
+		agent, err := s.liveAgent(ctx, bson.D{{Key: "_id", Value: r.Requester.AgentID}})
+		if errors.Is(err, ErrNotAuthenticated) {
+			return false, nil // the key was removed or is too old
+		}
+		if err != nil {
+			return false, err
+		}
+		user.Agent = &agent
+	}
+	v, err := s.viewer(ctx, user)
+	if err != nil {
+		return false, err
+	}
+	policy, err := findOne[model.Policy](ctx, s.db.Collection(model.PolicyCollection), r.PolicyID)
+	if errors.Is(err, errNotFound) {
+		return false, nil
+	}
+	return err == nil && v.coversRequest(policy, r) == nil, err
 }
 
 // wakeRevoker makes the job run now.

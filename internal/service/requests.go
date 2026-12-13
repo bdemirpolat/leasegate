@@ -50,6 +50,7 @@ type Request struct {
 	PolicyName     string             `json:"policy_name"`
 	Resources      []string           `json:"resources"`
 	Access         string             `json:"access"`
+	Mode           string             `json:"mode,omitempty"` // of an agent request
 	Minutes        int                `json:"minutes"`
 	Reason         string             `json:"reason"`
 	Status         string             `json:"status"`
@@ -63,19 +64,22 @@ type Request struct {
 	CanTake        bool               `json:"can_take"`
 	CanNewPassword bool               `json:"can_new_password"`
 	CanRevoke      bool               `json:"can_revoke"`
+	CanDecide      bool               `json:"can_decide_queries"`
 }
 
 func (v viewer) view(r model.Request) Request {
-	own := r.Requester.ID == v.ID
+	own := r.Requester.ID == v.ID // also the owner of the agent, who may stop it
+	takes := v.is(r.Requester) && r.Mode != model.AgentQuery
 	return Request{
 		ID: r.ID.Hex(), Requester: r.Requester, ClusterName: v.clusters[r.ClusterID].Name, PolicyName: r.PolicyName,
-		Resources: r.Resources, Access: r.Access, Minutes: r.Minutes, Reason: r.Reason, Status: r.Status,
+		Resources: r.Resources, Access: r.Access, Mode: r.Mode, Minutes: r.Minutes, Reason: r.Reason, Status: r.Status,
 		Steps: r.Steps, Approvals: r.Approvals, CreatedAt: r.CreatedAt, ExpiresAt: r.ExpiresAt, EndNote: r.EndNote,
 		CanApprove:     v.mayApprove(r) == nil,
 		CanCancel:      own && (r.Status == model.StatusPending || r.Status == model.StatusApproved),
-		CanTake:        own && r.Status == model.StatusApproved,
-		CanNewPassword: own && r.Status == model.StatusActive && r.EndNote == "",
+		CanTake:        takes && r.Status == model.StatusApproved,
+		CanNewPassword: takes && r.Status == model.StatusActive && r.EndNote == "",
 		CanRevoke:      r.Status == model.StatusActive && (own || v.manages(r.ClusterID)),
+		CanDecide:      r.Mode == model.AgentQuery && r.Status == model.StatusActive && v.mayDecide(r),
 	}
 }
 
@@ -157,7 +161,7 @@ func (s *Service) CreateRequest(ctx context.Context, actor model.User, in Create
 	}
 	req := model.Request{
 		ID: bson.NewObjectID(), Requester: personOf(actor), ClusterID: policy.ClusterID, PolicyID: policy.ID, PolicyName: policy.Name,
-		Resources: in.Resources, Access: in.Access, Minutes: in.Minutes, Reason: in.Reason, Status: model.StatusPending,
+		Resources: in.Resources, Access: in.Access, Mode: policy.Agents, Minutes: in.Minutes, Reason: in.Reason, Status: model.StatusPending,
 		Steps: policy.Steps, Approvals: []model.Approval{}, WaitingFor: policy.Steps[0].Approvers, CreatedAt: s.now(),
 		IdempotencyKey: in.IdempotencyKey,
 	}

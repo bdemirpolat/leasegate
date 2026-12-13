@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { useChange } from './change'
 import { api } from './client'
-import type { Access, PolicyStep } from './policies'
+import type { Access, AgentMode, PolicyStep } from './policies'
 
 export type RequestStatus =
   | 'pending'
@@ -12,7 +12,14 @@ export type RequestStatus =
   | 'rejected'
   | 'cancelled'
 
-export type Person = { id: string; idp_id: string; email: string; name: string }
+export type Person = {
+  id: string
+  idp_id: string
+  email: string
+  name: string
+  /** The name of the agent, when an agent of this person asked. */
+  agent?: string
+}
 
 export type AccessRequest = {
   id: string
@@ -21,6 +28,7 @@ export type AccessRequest = {
   policy_name: string
   resources: string[]
   access: Access
+  mode?: AgentMode
   minutes: number
   reason: string
   status: RequestStatus
@@ -34,6 +42,7 @@ export type AccessRequest = {
   can_take: boolean
   can_new_password: boolean
   can_revoke: boolean
+  can_decide_queries?: boolean
 }
 
 export type CreateRequestInput = {
@@ -120,4 +129,46 @@ export function useNewPassword(id: string) {
 
 export function useRevokeAccess(id: string) {
   return useChange(() => api.post(`/api/requests/${id}/revoke`))
+}
+
+/** Who asked: a person, or their agent. */
+export function requesterName({ requester }: AccessRequest) {
+  return requester.agent
+    ? `Agent ${requester.agent} of ${requester.email}`
+    : requester.email
+}
+
+/** A query of an agent. A write waits as "pending" until a person decides. */
+export type Query = {
+  id: string
+  time: string
+  operation: string
+  database: string
+  collection: string
+  text: string
+  status: 'pending' | 'running' | 'done' | 'failed' | 'rejected'
+  matched: number
+  documents: number
+  error?: string
+  decided_by?: Person
+}
+
+export function useQueries(id: string) {
+  return useQuery({
+    queryKey: ['requests', 'queries', id],
+    queryFn: () => api.get<Query[]>(`/api/requests/${id}/queries`),
+    refetchInterval,
+  })
+}
+
+export function useApproveQuery(id: string) {
+  return useChange(({ query, code }: { query: string; code: string }) =>
+    api.post(`/api/requests/${id}/queries/${query}/approve`, { code }),
+  )
+}
+
+export function useRejectQuery(id: string) {
+  return useChange((query: string) =>
+    api.post(`/api/requests/${id}/queries/${query}/reject`),
+  )
 }

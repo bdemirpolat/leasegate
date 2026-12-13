@@ -25,6 +25,7 @@ type SavePolicyInput struct {
 	Access     string             `json:"access" validate:"required,oneof=read write"`
 	MaxMinutes int                `json:"max_minutes" validate:"required,min=1,max=1440"`
 	Steps      []model.PolicyStep `json:"steps" validate:"required,min=1,max=10,dive"`
+	Agents     string             `json:"agents,omitempty" validate:"omitempty,oneof=credential query"` // "": for people
 }
 
 // Policy is a policy with its cluster, for lists and forms.
@@ -89,7 +90,7 @@ func (s *Service) ListAccess(ctx context.Context, actor model.User) ([]Policy, e
 	if err != nil {
 		return nil, err
 	}
-	return s.policies(ctx, v, func(p model.Policy) bool { return v.allowed(p.ClusterID) && v.inAny(p.Requesters) })
+	return s.policies(ctx, v, func(p model.Policy) bool { return v.offers(p) })
 }
 
 func (s *Service) policies(ctx context.Context, v viewer, keep func(model.Policy) bool) ([]Policy, error) {
@@ -102,7 +103,7 @@ func (s *Service) policies(ctx context.Context, v viewer, keep func(model.Policy
 		if keep(p) {
 			list = append(list, Policy{ID: p.ID.Hex(), ClusterName: v.clusters[p.ClusterID].Name, SavePolicyInput: SavePolicyInput{
 				ClusterID: p.ClusterID, Name: p.Name, Requesters: p.Requesters, Resources: p.Resources,
-				Access: p.Access, MaxMinutes: p.MaxMinutes, Steps: p.Steps}})
+				Access: p.Access, MaxMinutes: p.MaxMinutes, Steps: p.Steps, Agents: p.Agents}})
 		}
 	}
 	return list, nil
@@ -134,7 +135,7 @@ func (s *Service) SavePolicy(ctx context.Context, actor model.User, id string, i
 		return err
 	}
 	doc := model.Policy{ClusterID: in.ClusterID, Name: in.Name, Requesters: in.Requesters, Resources: in.Resources,
-		Access: in.Access, MaxMinutes: in.MaxMinutes, Steps: in.Steps, ID: bson.NewObjectID()}
+		Access: in.Access, MaxMinutes: in.MaxMinutes, Steps: in.Steps, Agents: in.Agents, ID: bson.NewObjectID()}
 	if id != "" {
 		old, err := s.managedPolicy(ctx, v, id)
 		if err != nil {
@@ -201,6 +202,9 @@ func policyEvent(actor model.User, action string, p model.Policy) model.AuditEve
 	event := byUser(actor, action)
 	event.Target, event.ClusterID = p.ID.Hex(), p.ClusterID
 	event.Details = fmt.Sprintf("%s: %s on %s, %d steps", p.Name, p.Access, strings.Join(p.Resources, ", "), len(p.Steps))
+	if p.Agents != "" {
+		event.Details += ", for agents (" + p.Agents + ")"
+	}
 	return event
 }
 

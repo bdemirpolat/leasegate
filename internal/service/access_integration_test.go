@@ -57,6 +57,11 @@ func newCompany(t *testing.T) *company {
 
 	c.data = c.client.Database(c.db.Name() + "_shop")
 	t.Cleanup(func() { _ = c.data.Drop(context.Background()) }) // t.Context() is done in cleanup
+	// The managed cluster is shared: end every access, so no user stays on it.
+	t.Cleanup(func() {
+		c.clock = c.clock.Add(48 * time.Hour)
+		_ = c.removeExpired(context.Background(), bson.D{}) // t.Context() is done in cleanup
+	})
 	for _, name := range []string{"coupons", "customers"} {
 		_, err := c.data.Collection(name).InsertOne(ctx, bson.D{{Key: "name", Value: name}})
 		c.want(err, nil)
@@ -780,4 +785,32 @@ func TestTakeAccessAtTheSameMomentAndNewPassword(t *testing.T) {
 	c.wantGone(winner)
 	_, err = c.NewPassword(ctx, c.dev, id)
 	c.want(err, errRequestChanged)
+}
+
+// A new password that fails must not leave a request that stays active forever.
+func TestFailedNewPasswordStillEnds(t *testing.T) {
+	for _, want := range []string{model.StatusExpired, model.StatusRevoked} {
+		t.Run(want, func(t *testing.T) { failedNewPassword(t, want) })
+	}
+}
+
+func failedNewPassword(t *testing.T, want string) {
+	c := newCompany(t)
+	ctx := t.Context()
+	id := c.mustAsk(c.dev)
+	c.take(id)
+	// The database refuses a role on this name, so the new user fails.
+	bad := bson.A{"a\x00b.c"}
+	for _, collection := range []string{model.PolicyCollection, model.RequestCollection} {
+		_, err := c.db.Collection(collection).UpdateMany(ctx, bson.D{}, bson.D{{Key: "$set", Value: bson.D{{Key: "resources", Value: bad}}}})
+		c.want(err, nil)
+	}
+	_, err := c.NewPassword(ctx, c.dev, id)
+	c.want(err, errTakeFailed)
+	if want == model.StatusRevoked {
+		c.want(c.RevokeAccess(ctx, c.admin, id), nil)
+	}
+	c.clock = c.clock.Add(10 * time.Minute)
+	c.want(c.removeExpired(ctx, bson.D{}), nil)
+	c.wantStatus(id, want)
 }

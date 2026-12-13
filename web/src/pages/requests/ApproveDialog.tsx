@@ -1,6 +1,10 @@
 import { useState } from 'react'
 import { accessLabels } from '../../api/policies'
-import { useApproveRequest, type AccessRequest } from '../../api/requests'
+import {
+  requesterName,
+  useApproveRequest,
+  type AccessRequest,
+} from '../../api/requests'
 import { Alert } from '../../components/Alert'
 import { Button } from '../../components/Button'
 import { CodeField } from '../../components/CodeField'
@@ -25,7 +29,7 @@ export function ApproveDialog({ request: r, onClose }: Props) {
         }
       >
         <p>
-          <strong>{r.requester.email}</strong> gets{' '}
+          <strong>{requesterName(r)}</strong> gets{' '}
           <strong>{accessLabels[r.access].toLowerCase()}</strong> access to{' '}
           <strong>{r.resources.join(', ')}</strong> on{' '}
           <strong>{r.cluster_name}</strong> for{' '}

@@ -30,6 +30,40 @@ reason, an approval, an end time and a line in the audit log.
 4. When the time is over, leasegate removes the user and stops its running
    queries. Open connections stop working too.
 
+## Agents (coding assistants and other programs)
+
+An agent can ask for database access too, without your password.
+
+1. You make an **agent key** on your profile page. It works for 30 days.
+2. You add leasegate to the agent as an MCP server (streamable HTTP):
+   address `https://your-leasegate/mcp`, header
+   `Authorization: Bearer <agent key>`. MCP is the common way agents use
+   outside tools.
+3. The agent asks for access. A person approves it, like any request.
+
+Agents get access only from **policies written for agents**, so they have none
+until an admin writes one. Each agent policy is one of two kinds:
+
+- **Queries through leasegate (safer):** the agent never gets a password. It
+  sends one query at a time and leasegate runs it as a temporary user. A read
+  returns at most 100 documents and runs at most 10 seconds. **Every write waits
+  until a person approves that exact query.** All queries are saved and shown on
+  the request page.
+- **Temporary user:** the agent gets a user and password, like a person.
+  MongoDB limits collections, rights and time, but leasegate does not see the
+  queries.
+
+An agent can never approve anything, never has admin rights, and its owner
+cannot approve its requests. Removing the key ends its access at once.
+
+Good to know:
+- What the agent reads, it may send to its AI provider. Give agents only data
+  that may leave your company, for example a view without private fields.
+- If a permanent database password is on the same computer, the agent can use
+  it and skip leasegate. Remove those passwords.
+- Tested with an MCP client connection and with test programs. Not yet tested
+  in daily work with different agents.
+
 ## Features
 
 - **Login with your company account:** Microsoft Entra ID, Google Workspace or
@@ -46,14 +80,14 @@ reason, an approval, an end time and a line in the audit log.
 - **Temporary users:** exactly the approved collections and actions. They can
   be ended early, and they end when the person loses the right.
 - **Notifications:** in the app and by email.
-- **Audit log:** every login, change, approval and temporary user.
+- **Audit log:** every login, change, approval, temporary user and agent query.
 - **For operators:** health checks, JSON logs, debug mode from the web app.
 
 ## Not there yet
 
 - Docker image and ready compose file
 - MongoDB Atlas
-- Approving one exact query that leasegate runs for you
+- For people: approving one exact query that leasegate runs (agents have it)
 - Prometheus metrics, OpenTelemetry and a monitoring page
 - Slack, Teams and Telegram notifications
 - Login without SSO

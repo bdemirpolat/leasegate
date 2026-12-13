@@ -21,6 +21,7 @@ type User struct {
 	CreatedAt   time.Time     `bson:"created_at"`
 	LastLoginAt time.Time     `bson:"last_login_at"`
 	LoggedInAt  time.Time     `bson:"-"` // start of the current session; set by UserBySession
+	Agent       *Agent        `bson:"-"` // set when an agent acts for the user
 }
 
 // SessionCollection holds login sessions. A TTL index removes expired ones.

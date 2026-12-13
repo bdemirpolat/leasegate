@@ -30,6 +30,7 @@ this table.
 | `login not allowed` (wrong domain, email not verified) | Warn | setup problem or a stranger |
 | `IdP returned an error` to the callback | Warn | can be a setup problem (user not assigned) |
 | `login failed` (IdP refuses our secret, IdP down) | Error | nobody can log in |
+| `agent tool failed` (any unexpected error of an MCP tool) | Error | unexpected |
 
 ## Actions
 
@@ -46,6 +47,7 @@ after the transaction. They hold the action, IDs and the cluster.
 | Event | Level | Why |
 |---|---|---|
 | `create temporary user failed`, `undo ... failed` | Error | a flow we must trust stopped |
+| `remove query user failed, the job tries again` | Error | a query user may still be there |
 | `temporary user not removed`, first minute after its end | Warn | tried again |
 | the same, later | Error | somebody still has access |
 | the same: wrong admin password, missing right, secret cannot be opened | Error | trying again cannot help |

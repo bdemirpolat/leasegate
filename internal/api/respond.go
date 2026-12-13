@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"reflect"
@@ -51,7 +52,12 @@ var (
 // decode reads a JSON body into v and validates it. It is the only way
 // handlers read a body.
 func decode(r *http.Request, v any) error {
-	dec := json.NewDecoder(http.MaxBytesReader(nil, r.Body, maxBodyBytes))
+	return decodeFrom(http.MaxBytesReader(nil, r.Body, maxBodyBytes), v)
+}
+
+// decodeFrom is decode for JSON that is not the whole body.
+func decodeFrom(r io.Reader, v any) error {
+	dec := json.NewDecoder(r)
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(v); err != nil {
 		return &service.Error{Status: http.StatusBadRequest, Code: "invalid_json",

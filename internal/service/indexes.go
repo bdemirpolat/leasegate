@@ -14,6 +14,13 @@ import (
 // indexes lists every index of the metadata database. They are created on
 // start; creating an index that already exists does nothing.
 var indexes = map[string][]mongo.IndexModel{
+	model.AgentKeyCollection: {
+		{Keys: bson.D{{Key: "token_hash", Value: 1}}, Options: options.Index().SetUnique(true)},
+		{Keys: bson.D{{Key: "user_id", Value: 1}, {Key: "name", Value: 1}}, Options: options.Index().SetUnique(true)},
+	},
+	model.QueryCollection: {
+		{Keys: bson.D{{Key: "request_id", Value: 1}, {Key: "_id", Value: -1}}},
+	},
 	model.AuditEventCollection: {
 		{Keys: bson.D{{Key: "cluster_id", Value: 1}, {Key: "_id", Value: -1}}},
 	},

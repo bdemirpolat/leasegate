@@ -102,4 +102,20 @@ var (
 		Code: "no_authenticator", Message: "Connect an authenticator app on your profile page first."}
 	errLoginAgain = &Error{Status: http.StatusForbidden,
 		Code: "login_again", Message: "For your safety, log out and log in again, then connect the app within 10 minutes."}
+	errAgentExists = &Error{Status: http.StatusConflict,
+		Code: "agent_exists", Message: "You already have an agent with this name."}
+	errTooManyAgents = &Error{Status: http.StatusConflict,
+		Code: "too_many_agents", Message: "You have 10 agent keys. Remove one first."}
+	errQueryOnly = &Error{Status: http.StatusForbidden,
+		Code: "query_only", Message: "This access gives no password. Send queries with run_query."}
+	errNotQueryAccess = &Error{Status: http.StatusConflict,
+		Code: "not_query_access", Message: "This request is not for queries through leasegate."}
+	errAccessNotOpen = &Error{Status: http.StatusConflict,
+		Code: "access_not_open", Message: "This access is not approved yet, or it has ended."}
+	errReadOnly = &Error{Status: http.StatusForbidden,
+		Code: "read_only", Message: "This access can only read."}
+	errBadQuery = &Error{Status: http.StatusBadRequest,
+		Code: "bad_query", Message: "The query is not valid. Writes need a filter or documents, all values must be JSON, and the text can be 16 KB at most."}
+	errQueryChanged = &Error{Status: http.StatusConflict,
+		Code: "query_changed", Message: "This query was already decided. Reload the page."}
 )

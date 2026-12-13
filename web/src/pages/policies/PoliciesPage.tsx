@@ -3,6 +3,7 @@ import { useClusters } from '../../api/clusters'
 import { useGroupLabel } from '../../api/groups'
 import {
   accessLabels,
+  agentModeLabels,
   useDeletePolicy,
   usePolicies,
   type Policy,
@@ -62,7 +63,10 @@ export function PoliciesPage() {
                   <strong>{p.name}</strong>
                   <Muted>{p.cluster_name}</Muted>
                 </td>
-                <td>{p.requesters.map(groupLabel).join(', ')}</td>
+                <td>
+                  {p.requesters.map(groupLabel).join(', ')}
+                  {p.agents && <Muted>{agentModeLabels[p.agents]}</Muted>}
+                </td>
                 <td>
                   {p.resources.join(', ')}
                   <Muted>

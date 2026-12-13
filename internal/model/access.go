@@ -55,7 +55,15 @@ type Policy struct {
 	Access     string        `bson:"access"`
 	MaxMinutes int           `bson:"max_minutes"`
 	Steps      []PolicyStep  `bson:"steps"`
+	// Agents says who uses the policy: "" people, else agents, and how.
+	Agents string `bson:"agents,omitempty"`
 }
+
+// How agents use a policy.
+const (
+	AgentCredential = "credential" // the agent gets a temporary user
+	AgentQuery      = "query"      // the agent sends queries, leasegate runs them
+)
 
 // PolicyStep is one approval. Steps run in order.
 type PolicyStep struct {
@@ -83,6 +91,9 @@ type Person struct {
 	IDPID string        `bson:"idp_id" json:"idp_id"`
 	Email string        `bson:"email" json:"email"`
 	Name  string        `bson:"name" json:"name"`
+	// AgentID and Agent are set when an agent of this person did it.
+	AgentID bson.ObjectID `bson:"agent_id,omitempty" json:"agent_id,omitzero"`
+	Agent   string        `bson:"agent,omitempty" json:"agent,omitempty"`
 }
 
 // Request is one ask for temporary access.
@@ -94,6 +105,7 @@ type Request struct {
 	PolicyName string        `bson:"policy_name"`
 	Resources  []string      `bson:"resources"`
 	Access     string        `bson:"access"`
+	Mode       string        `bson:"mode,omitempty"` // Agents of the policy
 	Minutes    int           `bson:"minutes"`
 	Reason     string        `bson:"reason"`
 	Status     string        `bson:"status"`
@@ -106,7 +118,8 @@ type Request struct {
 	ExpiresAt      *time.Time     `bson:"expires_at,omitempty"` // of the temporary user
 	EndNote        string         `bson:"end_note,omitempty"`   // why it was rejected, cancelled or revoked
 	IdempotencyKey string         `bson:"idempotency_key,omitempty"`
-	GrantID        *bson.ObjectID `bson:"grant_id,omitempty"` // latest grant, serializes concurrent grant changes
+	GrantID        *bson.ObjectID `bson:"grant_id,omitempty"`   // latest grant, serializes concurrent grant changes
+	LastQuery      *bson.ObjectID `bson:"last_query,omitempty"` // changed by every query, so a revoke at the same moment wins
 }
 
 // Approval is one approved step.
@@ -188,4 +201,47 @@ type Email struct {
 	Username string `bson:"username,omitempty"`
 	Password []byte `bson:"password,omitempty" json:"-"` // sealed
 	From     string `bson:"from"`
+}
+
+// AgentKeyCollection holds the keys of agents.
+const AgentKeyCollection = "agent_keys"
+
+// Agent is one agent of a user. It logs in with a key that is stored only as a
+// hash.
+type Agent struct {
+	ID        bson.ObjectID `bson:"_id" json:"id"`
+	UserID    bson.ObjectID `bson:"user_id" json:"-"`
+	IDPID     string        `bson:"idp_id" json:"-"` // to end all keys of an IdP
+	Name      string        `bson:"name" json:"name"`
+	TokenHash []byte        `bson:"token_hash" json:"-"`
+	CreatedAt time.Time     `bson:"created_at" json:"created_at"`
+	ExpiresAt time.Time     `bson:"expires_at" json:"expires_at"`
+}
+
+// QueryCollection holds the queries that agents sent through leasegate.
+const QueryCollection = "queries"
+
+// Query statuses.
+const (
+	QueryPending  = "pending" // a write that waits for a person
+	QueryRunning  = "running" // a write that started; it never runs again
+	QueryDone     = "done"
+	QueryFailed   = "failed"
+	QueryRejected = "rejected"
+)
+
+// Query is one query of an agent. Results are never stored.
+type Query struct {
+	ID         bson.ObjectID `bson:"_id" json:"id"`
+	RequestID  bson.ObjectID `bson:"request_id" json:"-"`
+	Time       time.Time     `bson:"time" json:"time"`
+	Operation  string        `bson:"operation" json:"operation"`
+	Database   string        `bson:"database" json:"database"`
+	Collection string        `bson:"collection" json:"collection"`
+	Text       string        `bson:"text" json:"text"` // the query as JSON
+	Status     string        `bson:"status" json:"status"`
+	Matched    int64         `bson:"matched" json:"matched"`     // of a write, before it ran
+	Documents  int64         `bson:"documents" json:"documents"` // returned or changed
+	Error      string        `bson:"error,omitempty" json:"error,omitempty"`
+	DecidedBy  *Person       `bson:"decided_by,omitempty" json:"decided_by,omitempty"`
 }
