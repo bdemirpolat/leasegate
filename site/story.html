@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>leasegate - the story in 90 seconds</title>
+<title>leasegate - the story</title>
 <style>
   /* Colors from web/src/styles/tokens.css (light). */
   :root {
@@ -92,16 +92,13 @@
   #end p { margin: 6px 0; font-size: 26px; }
   #end .small { font-size: 17px; }
   #caption { display: flex; align-items: center; justify-content: center; height: 3.4em; margin: 0; padding: 0 8px; text-align: center; font-size: clamp(14px, 2.1vw, 22px); line-height: 1.35; font-weight: 600; }
-  nav { display: flex; gap: 10px; align-items: center; width: 100%; padding: 2px; }
-  nav button { background: transparent; color: inherit; border: 1px solid #8887; border-radius: 6px; padding: 5px 14px; min-width: 6.5em; font: inherit; cursor: pointer; }
-  nav button:focus-visible, nav input:focus-visible { outline: 2px solid #2f9e66; }
-  nav input { flex: 1; min-width: 0; accent-color: #2f9e66; }
-  nav output { font: 14px ui-monospace, Menlo, monospace; min-width: 8ch; }
+  #frame { cursor: pointer; }
+  #frame:focus-visible { outline: 2px solid #2f9e66; outline-offset: 2px; }
 </style>
 </head>
 <body>
-<div id="frame">
-<div id="stage" role="img" aria-label="Animated story: how John gets short, limited access to a MongoDB database with leasegate">
+<div id="frame" role="button" tabindex="0" aria-label="Pause or play the animation">
+<div id="stage" role="img" aria-label="Animated story: how John and his coding agent get limited access to a MongoDB database with leasegate">
   <div class="floor"></div>
 
   <svg id="wires" width="1280" height="720" viewBox="0 0 1280 720" fill="none" stroke-linecap="round" stroke-width="10">
@@ -125,8 +122,9 @@
   <div id="john" class="person" style="left:60px"></div>
   <div id="maya" class="person" style="left:380px"></div>
   <div id="omar" class="person" style="left:580px"></div>
+  <div id="bot" class="person" style="left:210px"></div>
 
-  <div id="title"><h1>leasegate</h1><p>Temporary database access for MongoDB</p></div>
+  <div id="title"><h1>leasegate</h1><p>Temporary MongoDB access for people and AI agents</p></div>
 
   <div id="say1" class="bubble" style="left:30px">Orders are failing. I need to see the data.</div>
   <div id="say2" class="bubble" style="left:300px; top:218px">With the password, you could open <u>everything</u>.</div>
@@ -231,31 +229,51 @@
     </main>
   </div>
 
+  <!-- 6. an agent: every write waits for a person -->
+  <div id="say4" class="bubble" style="left:130px">I will remove the old test orders.</div>
+  <div id="ask" class="card" style="left:250px; top:22px; width:500px">
+    <header><b class="brand">leasegate</b><span>John's agent · no password</span></header>
+    <main class="flow">
+      <h2>Write from an agent <span class="badge">Waits for a person</span></h2>
+      <pre>deleteMany on shop.orders
+{ "filter": { "status": "test" } }</pre>
+      <div class="note" style="margin:0"><b>3 documents</b> match. Nothing runs yet.</div>
+    </main>
+  </div>
+  <div id="appr" class="card" style="left:250px; top:22px; width:500px">
+    <header><b class="brand">leasegate</b><span>Maya · team lead</span></header>
+    <main class="flow">
+      <h2>Run this write?</h2>
+      <pre>deleteMany on shop.orders
+{ "filter": { "status": "test" } }</pre>
+      <p style="margin:0 0 10px"><b>3 documents</b> matched when the agent asked. Only those documents can change, also if more match now.</p>
+      <span class="btn primary" id="run">Run</span> <span class="btn">Cancel</span>
+    </main>
+  </div>
+  <div id="done" class="tag" style="left:480px; top:482px">✓ 3 documents deleted</div>
+  <div id="say5" class="bubble" style="left:130px">Now I will delete all orders.</div>
+  <div id="big" class="tag red" style="left:390px; top:482px">✕ Refused: more than 100 documents in one write</div>
+
   <div id="end">
     <h1>leasegate</h1>
     <p><b>No permanent database passwords.</b></p>
+    <p>Agents can work with no password at all: every write waits for a person.</p>
     <p>Each access has a person, a reason, an approval, an end time<br>and a line in the audit log.</p>
-    <p style="margin-top:36px">Open source (MIT) · runs on your own servers</p>
+    <p style="margin-top:28px">Open source (MIT) · runs on your own servers</p>
     <p class="mono" style="font-size:20px">github.com/bdemirpolat/leasegate</p>
-    <p class="small" style="margin-top:48px">Early development, v0.2.0. Queries-only databases and MongoDB Atlas: approved queries, no temporary users.<br>Atlas is not yet tested on a real cluster.</p>
+    <p class="small" style="margin-top:32px">Early development, v0.3.0. Queries-only databases and MongoDB Atlas: approved queries, no temporary users.<br>Atlas is not yet tested on a real cluster.</p>
   </div>
 </div>
 </div>
 
 <p id="caption" aria-live="polite"></p>
 
-<nav aria-label="Player">
-  <button id="play">Pause</button>
-  <input id="seek" type="range" min="0" step="0.1" value="0" aria-label="Position">
-  <output id="clocktext"></output>
-</nav>
-
 <script>
-const END = 90;
+const END = 118;
 const $ = (s) => document.querySelector(s);
 const anims = [];
 
-// One paused Web Animation per movement; render(t) moves them all, so seeking works.
+// One paused Web Animation per movement; render(t) moves them all, so every time can be shown.
 function anim(sel, at, frames, dur, fill) {
   document.querySelectorAll(sel).forEach((el) => {
     const a = el.animate(frames, { delay: at * 1000, duration: dur * 1000, fill, easing: 'ease-in-out' });
@@ -291,6 +309,14 @@ function person(id, name, role, shirt, skin, hair, style) {
 person('#john', 'John', 'developer', '#0969da', '#f2c29b', '#5a3825', 'short');
 person('#maya', 'Maya', 'team lead', '#8250df', '#c68a63', '#1f1a17', 'long');
 person('#omar', 'Omar', 'DBA', '#bc4c00', '#e0a878', '#2b2118', 'curly');
+$('#bot').innerHTML = `<svg width="120" height="180" viewBox="0 0 120 180">
+  <rect x="38" y="140" width="16" height="40" rx="4" fill="#2d333b"/><rect x="66" y="140" width="16" height="40" rx="4" fill="#2d333b"/>
+  <rect x="24" y="90" width="72" height="62" rx="12" fill="#57606a"/>
+  <rect x="57" y="8" width="6" height="18" fill="#57606a"/><circle cx="60" cy="10" r="8" fill="#13623f"/>
+  <rect x="28" y="24" width="64" height="56" rx="14" fill="#c9d1d9" stroke="#57606a" stroke-width="4"/>
+  <circle cx="47" cy="48" r="7" fill="#13623f"/><circle cx="73" cy="48" r="7" fill="#13623f"/>
+  <rect x="44" y="64" width="32" height="5" rx="2.5" fill="#1b1f23"/>
+</svg><b>Agent</b><small>John's coding agent</small>`;
 // People breathe a little all the time.
 document.querySelectorAll('.person svg').forEach((el, i) => {
   const a = el.animate([{ transform: 'translateY(0)' }, { transform: 'translateY(-4px)' }], { duration: 900 + i * 90, iterations: Infinity, direction: 'alternate', easing: 'ease-in-out' });
@@ -298,7 +324,7 @@ document.querySelectorAll('.person svg').forEach((el, i) => {
   anims.push(a);
 });
 
-['#say1', '#say2', '#say3', '#gate', '#title', '#form', '#mail1', '#review', '#result', '#eye1', '#form2', '#yes', '#take', '#creds', '#user', '#clock', '#gone', '#audit', '#end', '.hi', '.no', '#keyline', '#beam', '#wire1', '#wire2', '#s1ok', '#s2w', '#s2ok', '#who2', '#code', '#a1', '#a2', '#a3', '#a4'].forEach(later);
+['#say1', '#say2', '#say3', '#gate', '#title', '#form', '#mail1', '#review', '#result', '#eye1', '#form2', '#yes', '#take', '#creds', '#user', '#clock', '#gone', '#audit', '#end', '.hi', '.no', '#keyline', '#beam', '#wire1', '#wire2', '#s1ok', '#s2w', '#s2ok', '#who2', '#code', '#a1', '#a2', '#a3', '#a4', '#bot', '#say4', '#ask', '#appr', '#done', '#say5', '#big'].forEach(later);
 
 // ---- Scene 1: the problem (0-13)
 show('#db', 0.2, 'translateX(120px)', 1);
@@ -377,8 +403,26 @@ hide('#clock', 79.4); hide('.no', 79.4);
 show('#audit', 79.8);
 ['#a1', '#a2', '#a3', '#a4'].forEach((a, i) => show(a, 80.4 + i * 0.5, 'translateX(-20px)', 0.3));
 
+// ---- Scene 8: an agent (84-109)
+hide('#audit', 84); hide('#gone', 84);
+show('#bot', 84.4, 'translateX(-340px)', 1);
+show('#say4', 85.8); hide('#say4', 88.6);
+show('#ask', 89, 'translate(-160px, 160px) scale(.3)', 0.8);
+hide('#ask', 94.4);
+on('#maya', 94.6);
+show('#appr', 95);
+press('#run', 99.4);
+hide('#appr', 100); hide('#maya', 100.2);
+draw('#beam', 100.2, 1);
+on('.coll:nth-of-type(3) .hi', 101.1);
+show('#done', 101.3);
+hide('#beam', 103); hide('.coll:nth-of-type(3) .hi', 103); hide('#done', 103);
+show('#say5', 103.6); hide('#say5', 106);
+on('.coll:nth-of-type(3) .no', 105.4);
+show('#big', 105.6);
+
 // ---- End card
-show('#end', 84, 'scale(1.04)', 0.8);
+show('#end', 109, 'scale(1.04)', 0.8);
 
 const captions = [
   [0, 'John, a developer, needs data from the database.'],
@@ -396,7 +440,12 @@ const captions = [
   [71.5, '15 minutes…'],
   [77, 'Time is over. The user is removed, and open connections stop working.'],
   [80, 'Everything is written to the audit log.'],
-  [84, 'Temporary database access for MongoDB.'],
+  [84, 'John’s coding agent needs the database too. It has its own key.'],
+  [89, 'A person approved its access. It gets no password, and each write waits.'],
+  [94.4, 'The team lead sees the exact write, and how many documents match.'],
+  [100, 'leasegate runs it. Only the documents the lead saw can change.'],
+  [105, 'A write that is too big is refused. Nobody is even asked.'],
+  [109, 'Temporary MongoDB access for people and AI agents.'],
 ];
 const typed = [['#type1', 21, '{ "filter": { "status": "failed" } }'], ['#type2', 24.4, 'Ticket 482: orders are failing'], ['#code', 39.4, '482 913', 5]];
 
@@ -408,8 +457,6 @@ function render(t) {
   const left = Math.round(900 * (1 - Math.min(1, Math.max(0, (t - 71.5) / 5.5))));
   $('#time').textContent = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
   $('#time').style.color = left === 0 ? 'var(--danger)' : '';
-  $('#seek').value = t;
-  $('#clocktext').textContent = `${Math.floor(t)} / ${END} s`;
 }
 
 // Open with #t=40 to start paused at that second.
@@ -419,28 +466,23 @@ const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 let t = fixed ? Number(fixed[1]) : calm ? 11 : 0;
 let playing = !fixed && !calm;
 let last;
-const label = () => { $('#play').textContent = playing ? 'Pause' : t >= END ? 'Replay' : 'Play'; };
 function toggle() {
-  if (!playing && (t >= END || (calm && t === 11))) t = 0;
+  if (!playing && calm && t === 11) t = 0;
   playing = !playing;
-  label();
 }
 function tick(now) {
   if (playing) {
-    t = Math.min(END, t + (now - (last ?? now)) / 1000);
-    if (t >= END) { playing = false; label(); }
+    t = (t + (now - (last ?? now)) / 1000) % END; // over and over
     render(t);
   }
   last = now;
   requestAnimationFrame(tick);
 }
-$('#seek').max = END;
-$('#seek').oninput = (e) => { t = Number(e.target.value); render(t); label(); };
-$('#play').onclick = toggle;
-addEventListener('keydown', (e) => { if (e.key === ' ' && e.target === document.body) { e.preventDefault(); toggle(); } });
+$('#frame').onclick = toggle;
+addEventListener('keydown', (e) => { if (e.key === ' ' || (e.key === 'Enter' && e.target === $('#frame'))) { e.preventDefault(); toggle(); } });
 function fit() {
-  // The caption and the controls need about 110px under the picture.
-  const k = Math.min(innerWidth / 1280, (innerHeight - 110) / 660);
+  // The caption needs about 80px under the picture.
+  const k = Math.min(innerWidth / 1280, (innerHeight - 80) / 660);
   $('#stage').style.transform = `scale(${k})`;
   $('#frame').style.width = `${1280 * k}px`;
   $('#frame').style.height = `${660 * k}px`;
@@ -448,7 +490,7 @@ function fit() {
 }
 addEventListener('resize', fit);
 addEventListener('hashchange', () => location.reload());
-fit(); label(); render(t);
+fit(); render(t);
 requestAnimationFrame(tick);
 </script>
 </body>

@@ -3,10 +3,10 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>leasegate - just-in-time access for MongoDB</title>
+    <title>leasegate - just-in-time MongoDB access for people and AI agents</title>
     <meta
       name="description"
-      content="Open source web app for temporary MongoDB access: request, approve, and a database user that is removed when the time is over."
+      content="Open source web app for temporary MongoDB access for people and AI agents: request, approve, no permanent passwords, and agent writes that wait for a person."
     />
     <link rel="stylesheet" href="style.css" />
   </head>
@@ -25,8 +25,8 @@
 
     <main>
       <section class="wrap hero">
-        <p class="badge">Early development - v0.2.0</p>
-        <h1>Temporary database access for MongoDB</h1>
+        <p class="badge">Early development - v0.3.0</p>
+        <h1>Temporary MongoDB access for people and AI agents</h1>
         <div class="story">
           <iframe
             src="story.html"
@@ -36,7 +36,9 @@
         <p class="lead">
           A web app where people request access to a database, others approve
           the request, and leasegate creates a MongoDB user that is removed when
-          the time is over. Open source, runs on your own servers.
+          the time is over. Coding agents ask the same way, and can work without
+          any password: every write waits for a person. Open source, runs on your
+          own servers.
         </p>
         <p class="actions">
           <a class="button" href="#install">Install</a>
@@ -136,10 +138,23 @@ docker compose logs setup</code></pre>
             The agent can send queries through leasegate and never see a
             password. Every write then waits for a person.
           </li>
+          <li>
+            One write changes at most 100 documents, or the number in the
+            policy. A bigger one is refused before anybody is asked.
+          </li>
+          <li>
+            An approved update or delete changes only the documents that matched
+            when the agent asked.
+          </li>
+          <li>
+            All reads of one request share a limit, 1,000 documents and 5 MB by
+            default. Then the agent must ask again.
+          </li>
           <li>Or it gets a temporary user, like a person.</li>
           <li>
-            If you turn it on, an approver's own agent can approve too. It is
-            off by default and never works together with a 6-digit code.
+            If you turn it on, an approver's own agent can approve requests
+            too, never a write. It is off by default and never works together
+            with a 6-digit code.
           </li>
         </ul>
       </section>
@@ -250,8 +265,8 @@ docker compose logs setup</code></pre>
       <section class="wrap">
         <h2>Not there yet</h2>
         <p>
-          Temporary users on MongoDB Atlas, a Grafana dashboard and chat
-          notifications.
+          Hiding private fields from agents, temporary users on MongoDB Atlas, a Grafana dashboard
+          and chat notifications.
         </p>
       </section>
     </main>
