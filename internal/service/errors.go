@@ -33,6 +33,12 @@ var (
 		Code: "otel_test_failed", Message: "The collector did not accept the test data. The server log says why."}
 	errAgentStepCode = &Error{Status: http.StatusBadRequest,
 		Code: "agent_step_code", Message: "A step can ask for a 6-digit code or let agents approve, not both."}
+	errPrivateUser = &Error{Status: http.StatusConflict,
+		Code: "private_fields_user", Message: "This database has private fields, so agents get no temporary user on it. Use queries through leasegate."}
+	errPrivateWrite = &Error{Status: http.StatusForbidden,
+		Code: "private_fields_write", Message: "Agents cannot write to a collection with private fields."}
+	errPrivateName = &Error{Status: http.StatusBadRequest,
+		Code: "private_fields_name", Message: "Write each collection once, as database.collection, and field names like email or profile.phone."}
 	errReadLimit = &Error{Status: http.StatusConflict,
 		Code: "read_limit_reached", Message: "This request has no reading left. Ask for access again."}
 	errWriteNeedsPerson = &Error{Status: http.StatusForbidden,

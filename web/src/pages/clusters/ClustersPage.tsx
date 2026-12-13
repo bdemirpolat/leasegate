@@ -3,22 +3,30 @@ import { useClusters, type Cluster } from '../../api/clusters'
 import { useGroupLabel } from '../../api/groups'
 import { Badge } from '../../components/Badge'
 import { Button } from '../../components/Button'
+import { FormButtons } from '../../components/Form'
 import { InfoBox } from '../../components/InfoBox'
 import { Loaded } from '../../components/Loaded'
 import { Muted } from '../../components/Muted'
 import { Page } from '../../components/Page'
 import { Table } from '../../components/Table'
 import { ClusterForm } from './ClusterForm'
+import { PrivateFieldsForm } from './PrivateFieldsForm'
 
-/** Admins connect databases and choose who may use and manage them. */
-export function ClustersPage() {
+/**
+ * Admins connect databases and choose who may use and manage them. Managers
+ * set the private fields of theirs.
+ */
+export function ClustersPage({ admin }: { admin: boolean }) {
   const clusters = useClusters()
   const [open, setOpen] = useState<Cluster | 'new'>()
+  const [hiding, setHiding] = useState<Cluster>()
   const groupLabel = useGroupLabel()
   return (
     <Page
       title="Databases"
-      actions={<Button onClick={() => setOpen('new')}>Add database</Button>}
+      actions={
+        admin && <Button onClick={() => setOpen('new')}>Add database</Button>
+      }
     >
       <InfoBox>
         With an admin user, leasegate creates and removes temporary users.
@@ -44,6 +52,14 @@ export function ClustersPage() {
                     </>
                   )}
                   <Muted>{c.id}</Muted>
+                  {c.private_fields.length > 0 && (
+                    <Muted>
+                      Hidden from agents:{' '}
+                      {c.private_fields
+                        .map((p) => `${p.collection} (${p.fields.join(', ')})`)
+                        .join(', ')}
+                    </Muted>
+                  )}
                 </td>
                 <td>{c.allowed_idps.join(', ')}</td>
                 <td>
@@ -52,19 +68,36 @@ export function ClustersPage() {
                   )}
                 </td>
                 <td>
-                  <Button
-                    variant="secondary"
-                    aria-label={`Edit ${c.name}`}
-                    onClick={() => setOpen(c)}
-                  >
-                    Edit
-                  </Button>
+                  <FormButtons>
+                    {admin && (
+                      <Button
+                        variant="secondary"
+                        aria-label={`Edit ${c.name}`}
+                        onClick={() => setOpen(c)}
+                      >
+                        Edit
+                      </Button>
+                    )}
+                    <Button
+                      variant="secondary"
+                      aria-label={`Private fields of ${c.name}`}
+                      onClick={() => setHiding(c)}
+                    >
+                      Private fields
+                    </Button>
+                  </FormButtons>
                 </td>
               </tr>
             ))}
           </Table>
         )}
       </Loaded>
+      {hiding && (
+        <PrivateFieldsForm
+          cluster={hiding}
+          onClose={() => setHiding(undefined)}
+        />
+      )}
       {open && (
         <ClusterForm
           cluster={open === 'new' ? undefined : open}

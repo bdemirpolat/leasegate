@@ -66,7 +66,19 @@ func (v viewer) covers(p model.Policy, resources []string, access string, minute
 	if outside || access == model.AccessWrite && p.Access != model.AccessWrite || minutes > p.MaxMinutes {
 		return errOutsidePolicy
 	}
+	if p.Agents == model.AgentCredential && privateIn(v.clusters[p.ClusterID], resources) {
+		return errPrivateUser
+	}
 	return nil
+}
+
+// privateIn is true when a database of the resources has private fields. A
+// temporary user of an agent would read them, in the collection or in a view.
+func privateIn(c model.Cluster, resources []string) bool {
+	return slices.ContainsFunc(resources, func(r string) bool {
+		db, _, _ := strings.Cut(r, ".")
+		return c.PrivateIn(db)
+	})
 }
 
 // offers is true when the viewer may ask for access with this policy. Agents

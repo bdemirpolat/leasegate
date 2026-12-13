@@ -47,7 +47,7 @@ export function Layout({ me, manages }: Props) {
         </div>
         <nav className={styles.nav} aria-label="Main">
           <Item to="/">Requests</Item>
-          {me.is_admin && <Item to="/databases">Databases</Item>}
+          {manages && <Item to="/databases">Databases</Item>}
           {manages && <Item to="/policies">Policies</Item>}
           {me.is_admin && (
             <>

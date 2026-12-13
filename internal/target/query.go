@@ -52,6 +52,10 @@ type Query struct {
 	Documents  []any
 	Limit      int // of find and aggregate, at most MaxDocuments
 	MaxBytes   int // of their documents, 0 or more than 1 MB: 1 MB
+	// Private are fields the query must not see. NoViews: the database has
+	// private fields, so a view could show one under another name.
+	Private []string
+	NoViews bool
 }
 
 // Result of a query.
@@ -184,6 +188,22 @@ func run(ctx context.Context, col *mongo.Collection, q Query) (Result, error) {
 	filter := q.Filter
 	if filter == nil {
 		filter = bson.D{}
+	}
+	if q.NoViews {
+		if err := refuseView(ctx, col); err != nil {
+			return Result{}, err
+		}
+	}
+	if len(q.Private) > 0 {
+		pipeline, err := hide(q, filter, limit)
+		if err != nil {
+			return Result{}, err
+		}
+		cur, err := col.Aggregate(ctx, pipeline, options.Aggregate().SetBatchSize(int32(limit)+1))
+		if q.Operation == OpCount {
+			return readCount(ctx, cur, err)
+		}
+		return read(ctx, cur, err, limit, maxBytes)
 	}
 	switch q.Operation {
 	case OpFind:

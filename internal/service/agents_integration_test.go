@@ -419,3 +419,145 @@ func TestAgentReadLimitAtTheSameTimeAndInBytes(t *testing.T) {
 		t.Fatalf("read %d bytes, the limit is 1 MB", bytes)
 	}
 }
+
+func TestAgentPrivateFields(t *testing.T) {
+	c := newCompany(t)
+	ctx := t.Context()
+	agent := c.agentOf(c.dev, "helper")
+	for _, d := range []bson.D{
+		{{Key: "_id", Value: 1}, {Key: "name", Value: "b"}, {Key: "email", Value: "secret1@x"}, {Key: "profile", Value: bson.D{{Key: "city", Value: "Izmir"}, {Key: "phone", Value: "secret2"}}},
+			{Key: "cards", Value: bson.A{bson.D{{Key: "no", Value: "secret3"}}}}},
+		{{Key: "_id", Value: 2}, {Key: "name", Value: "a"}, {Key: "email", Value: "secret4@x"}},
+	} {
+		_, err := c.data.Collection("people").InsertOne(ctx, d)
+		c.want(err, nil)
+	}
+	c.want(c.data.CreateView(ctx, "contacts", "people", bson.A{bson.D{{Key: "$project", Value: bson.D{{Key: "mail", Value: "$email"}}}}}), nil)
+	c.agentPolicy(model.AgentQuery, model.AccessWrite)
+	c.policy.Resources = []string{c.data.Name() + ".*"}
+	c.want(c.SavePolicy(ctx, c.admin, c.policyID, c.policy), nil)
+
+	// An insert that waits when the fields become private never runs.
+	id := c.open(agent, model.AccessWrite)
+	waiting, err := c.query(agent, id, "insertMany", `{"collection":"people","documents":[{"name":"c"}]}`)
+	c.want(err, nil)
+
+	private := SavePrivateFieldsInput{PrivateFields: []model.PrivateFields{
+		{Collection: c.data.Name() + ".people", Fields: []string{"email", "profile.phone", "cards.no", "profile.phone.old"}}}}
+	c.want(c.SavePrivateFields(ctx, c.dev, c.policy.ClusterID, private), errForbidden)
+	c.want(c.SavePrivateFields(ctx, c.agentOf(c.admin, "boss"), c.policy.ClusterID, private), errForbidden)
+	for _, bad := range []model.PrivateFields{
+		{Collection: c.data.Name() + ".*", Fields: []string{"a"}},
+		{Collection: c.data.Name() + ".people", Fields: []string{"cards.0.no"}},
+		{Collection: c.data.Name() + ".people", Fields: []string{"$email"}},
+	} {
+		c.want(c.SavePrivateFields(ctx, c.admin, c.policy.ClusterID, SavePrivateFieldsInput{PrivateFields: []model.PrivateFields{bad}}), errPrivateName)
+	}
+	c.want(c.SavePrivateFields(ctx, c.admin, c.policy.ClusterID, private), nil)
+	clusters, err := c.ListClusters(ctx, c.admin)
+	c.want(err, nil)
+	if got := clusters[0].PrivateFields; len(got) != 1 || strings.Join(got[0].Fields, " ") != "cards.no email profile.phone" {
+		t.Fatalf("private fields = %+v", got)
+	}
+
+	// Every way to read, filter or copy a field gives nothing of it.
+	read := func(operation, args string) QueryResult {
+		t.Helper()
+		res, err := c.query(agent, id, operation, args)
+		c.want(err, nil)
+		out, err := json.Marshal(res)
+		c.want(err, nil)
+		if res.Result != nil && strings.Contains(string(out), "secret") && !strings.Contains(res.Text, "secret") {
+			t.Fatalf("%s %s leaked: %s", operation, args, out)
+		}
+		return res
+	}
+	if res := read("find", `{"collection":"people","sort":{"name":1},"projection":{"name":1,"email":1,"x":"$email","profile":1}}`); res.Result == nil ||
+		len(res.Result.Documents) != 2 || !strings.Contains(string(res.Result.Documents[1]), "Izmir") {
+		t.Fatalf("find = %+v", res)
+	}
+	read("find", `{"collection":"people"}`)
+	read("aggregate", `{"collection":"people","pipeline":[{"$group":{"_id":null,"all":{"$push":"$$ROOT"},"mail":{"$push":"$email"}}}]}`)
+	read("aggregate", `{"collection":"people","pipeline":[{"$facet":{"a":[{"$set":{"p":"$profile.phone","c":"$cards.no"}}]}}]}`)
+	for _, filter := range []string{
+		`{"email":"secret1@x"}`,
+		`{"email":{"$regex":"^s"}}`,
+		`{"email":{"$exists":true}}`,
+		`{"profile.phone":"secret2"}`,
+		`{"cards.no":"secret3"}`,
+		`{"cards":{"$elemMatch":{"no":"secret3"}}}`,
+		`{"$or":[{"email":"secret1@x"},{"name":"nobody"}]}`,
+		`{"$expr":{"$eq":["$email","secret1@x"]}}`,
+		`{"$expr":{"$eq":[{"$getField":"email"},"secret1@x"]}}`,
+		`{"$jsonSchema":{"required":["email"]}}`,
+	} {
+		for _, op := range []string{"find", "count"} {
+			res := read(op, `{"collection":"people","filter":`+filter+`}`)
+			if res.Status == model.QueryDone && res.Documents != 0 {
+				t.Fatalf("%s %s matched %d", op, filter, res.Documents)
+			}
+		}
+	}
+	if res := read("count", `{"collection":"people","filter":{"name":"a"}}`); res.Result == nil || res.Result.Count != 1 {
+		t.Fatalf("count = %+v", res)
+	}
+	// Refused: ways around the pipeline.
+	for _, q := range [][2]string{
+		{"find", `{"collection":"people","sort":{"email":1}}`},
+		{"find", `{"collection":"people","sort":{"profile":1}}`},
+		{"find", `{"collection":"people","filter":{"$text":{"$search":"secret1"}}}`},
+		{"aggregate", `{"collection":"people","pipeline":[{"$unionWith":"people"}]}`},
+		{"aggregate", `{"pipeline":[{"$lookup":{"from":"people","pipeline":[],"as":"p"}}],"collection":"people"}`},
+		{"find", `{"collection":"contacts"}`},
+		{"aggregate", `{"collection":"contacts","pipeline":[]}`},
+		{"count", `{"collection":"contacts"}`},
+	} {
+		if res := read(q[0], q[1]); res.Status != model.QueryFailed {
+			t.Fatalf("%s %s = %s, want failed", q[0], q[1], res.Status)
+		}
+	}
+	for _, q := range [][2]string{
+		{"insertMany", `{"collection":"people","documents":[{}]}`},
+		{"updateMany", `{"collection":"people","filter":{},"update":{"$rename":{"email":"note"}}}`},
+		{"deleteMany", `{"collection":"people","filter":{"email":"secret1@x"}}`},
+	} {
+		_, err := c.query(agent, id, q[0], q[1])
+		c.want(err, errPrivateWrite)
+	}
+	c.want(c.ApproveQuery(ctx, c.lead, id, waiting.ID.Hex(), CodeInput{}), nil)
+	// The view is refused also with a policy that names only the view.
+	c.policy.Resources = []string{c.data.Name() + ".contacts"}
+	c.want(c.SavePolicy(ctx, c.admin, c.policyID, c.policy), nil)
+	other := c.agentOf(c.dev, "second")
+	res, err := c.query(other, c.open(other, model.AccessRead), "find", `{"collection":"contacts"}`)
+	c.want(err, nil)
+	if res.Status != model.QueryFailed || !strings.Contains(res.Error, "view") {
+		t.Fatalf("view = %s %q", res.Status, res.Error)
+	}
+	n, err := c.data.Collection("people").CountDocuments(ctx, bson.D{})
+	c.want(err, nil)
+	if n != 2 {
+		t.Fatalf("people = %d, the insert ran", n)
+	}
+	c.noQueryUsers()
+}
+
+func TestAgentPrivateFieldsEndTemporaryUsers(t *testing.T) {
+	c := newCompany(t)
+	ctx := t.Context()
+	agent := c.agentOf(c.dev, "helper")
+	c.agentPolicy(model.AgentCredential, model.AccessRead)
+	id := c.open(agent, model.AccessRead)
+	cred, err := c.TakeAccess(ctx, agent, id)
+	c.want(err, nil)
+
+	// A private field anywhere in the database: a view could show it.
+	c.want(c.SavePrivateFields(ctx, c.admin, c.policy.ClusterID, SavePrivateFieldsInput{PrivateFields: []model.PrivateFields{
+		{Collection: c.data.Name() + ".other", Fields: []string{"email"}}}}), nil)
+	c.revoke(ctx)
+	c.wantGone(cred)
+	c.wantStatus(id, model.StatusRevoked)
+	_, err = c.ask(agent, model.AccessRead, 10)
+	c.want(err, errPrivateUser)
+	c.want(c.SavePolicy(ctx, c.admin, c.policyID, c.policy), errPrivateUser)
+}

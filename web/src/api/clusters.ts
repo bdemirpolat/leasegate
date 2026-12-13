@@ -15,10 +15,18 @@ export type Cluster = {
   queries_only: boolean
   /** False for queries only without a write user. */
   can_write: boolean
+  /** Fields that agents never read. */
+  private_fields: PrivateFields[]
 }
 
+/** The private fields of one "database.collection". */
+export type PrivateFields = { collection: string; fields: string[] }
+
 /** An empty uri keeps the stored one. */
-export type SaveClusterInput = Omit<Cluster, 'no_tls' | 'can_write'> & {
+export type SaveClusterInput = Omit<
+  Cluster,
+  'no_tls' | 'can_write' | 'private_fields'
+> & {
   uri: string
   /** Queries only, optional: the user that can write. */
   write_uri?: string
@@ -47,5 +55,11 @@ export function useSaveCluster(adding: boolean) {
     adding
       ? api.post<SaveClusterResult>('/api/clusters', { id, ...rest })
       : api.put<SaveClusterResult>(`/api/clusters/${id}`, rest),
+  )
+}
+
+export function useSavePrivateFields(id: string) {
+  return useChange((private_fields: PrivateFields[]) =>
+    api.put(`/api/clusters/${id}/private-fields`, { private_fields }),
   )
 }

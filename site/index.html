@@ -25,7 +25,7 @@
 
     <main>
       <section class="wrap hero">
-        <p class="badge">Early development - v0.3.0</p>
+        <p class="badge">Early development - v0.4.0</p>
         <h1>Temporary MongoDB access for people and AI agents</h1>
         <div class="story">
           <iframe
@@ -150,6 +150,10 @@ docker compose logs setup</code></pre>
             All reads of one request share a limit, 1,000 documents and 5 MB by
             default. Then the agent must ask again.
           </li>
+          <li>
+            Fields you mark as private are never given to an agent, not in a result,
+            a filter or a sort.
+          </li>
           <li>Or it gets a temporary user, like a person.</li>
           <li>
             If you turn it on, an approver's own agent can approve requests
@@ -164,6 +168,7 @@ docker compose logs setup</code></pre>
             <h3>In query mode, leasegate</h3>
             <ul class="list">
               <li>Keeps the password away from the agent.</li>
+              <li>Removes private fields before the query runs.</li>
               <li>Waits for a person before each write.</li>
               <li>Limits how much one write changes and one request reads.</li>
               <li>Saves each query that it runs.</li>
@@ -174,6 +179,7 @@ docker compose logs setup</code></pre>
             <h3>You do</h3>
             <ul class="list">
               <li>Use queries through leasegate, not temporary users.</li>
+              <li>Mark personal data as private fields.</li>
               <li>
                 Remove permanent database passwords from machines where agents
                 run.
@@ -189,7 +195,7 @@ docker compose logs setup</code></pre>
             <h3>leasegate cannot</h3>
             <ul class="list">
               <li>Stop an agent that found another password.</li>
-              <li>Hide private fields. This is not built yet.</li>
+              <li>Hide data that you did not mark as private, or a copy of it.</li>
               <li>Control what an agent does with data it has read.</li>
               <li>Limit or see the queries of a temporary user.</li>
             </ul>
@@ -303,8 +309,8 @@ docker compose logs setup</code></pre>
       <section class="wrap">
         <h2>Not there yet</h2>
         <p>
-          Hiding private fields from agents, temporary users on MongoDB Atlas, a Grafana dashboard
-          and chat notifications.
+          Temporary users on MongoDB Atlas, a Grafana dashboard and chat
+          notifications.
         </p>
       </section>
     </main>

@@ -27,6 +27,7 @@ const (
 	ActionSetupCompleted      = "setup_completed"
 	ActionClusterSaved        = "cluster_saved"
 	ActionPasswordChanged     = "cluster_password_changed"
+	ActionPrivateFieldsSaved  = "private_fields_saved"
 	ActionPolicySaved         = "policy_saved"
 	ActionPolicyDeleted       = "policy_deleted"
 	ActionGroupSaved          = "group_saved"

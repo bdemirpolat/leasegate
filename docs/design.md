@@ -470,7 +470,7 @@ Tools: `list_access`, `request_access`, `get_request`, `get_credentials`,
 **Not covered:** what the agent does with data after it reads it, and database
 passwords that the agent can find elsewhere (for example in a `.env` file).
 
-### 4.8 Limits for agents (private fields planned, the rest built)
+### 4.8 Limits for agents (built)
 
 These limits work only for agents in **query** mode, because leasegate sees
 every query there. A temporary user (`credential`) connects to MongoDB
@@ -509,7 +509,7 @@ directly, so no limit below can apply to it. The policy form says this.
 - `list_access` shows the limits, `get_request` shows what is left. The request
   page shows what was read, and what this agent read in the last 24 hours.
 
-**Private fields** (not built)
+**Private fields**
 - They belong to a database, not to a policy: per `db.collection`, a list of
   field paths (`email`, `profile.phone`). So no new policy can forget them.
   Cluster managers edit them. Every change is audited.
@@ -521,17 +521,22 @@ directly, so no limit below can apply to it. The policy form says this.
 - On such a collection only the aggregation stages of `target.Check` are
   allowed (no `$lookup`, `$unionWith`, ...). `$geoNear` is refused.
 - On a database with private fields, agents cannot query a view, because a view
-  can show the field under another name.
+  can show the field under another name. leasegate asks MongoDB for the type of
+  the collection before each query.
 - No agent writes on a collection with private fields. A filter or an update
   could read the field (`$rename`, `$set: {note: "$email"}`, matched counts).
-- No `credential` access for agents on a collection with private fields. This
-  is checked when a policy is saved, at request, and at take. Adding a private
-  field ends such access that is open.
+- No `credential` access for agents on any collection of a database with
+  private fields: its user could read a view. This is checked when a policy is
+  saved, at request, and at take. Adding a private field ends such access that
+  is open.
+- A field path has no number (`cards.no`, not `cards.0.no`): `$unset` would
+  not remove an array item by its number.
 - We do not use MongoDB views for this: views need write access to the managed
   database and do not work on queries only clusters. The price: leasegate, not
   MongoDB, hides the fields.
 - Not covered: a new field with private data, a renamed collection, and copies
-  of the data in other collections.
+  of the data in other collections. Two database entries that point to the same
+  MongoDB have their own lists.
 
 Tried on MongoDB 8.0: after `$unset`, a filter, `$expr`, `$$ROOT` and a sort
 see nothing of the field; `$unionWith` gets it back, so the stage list is

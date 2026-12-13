@@ -15,7 +15,7 @@ leasegate is open source (MIT) and runs on your own servers.
 
 Website: <https://bdemirpolat.github.io/leasegate/>
 
-> **Status: early development (v0.3.0). Not ready for production.**
+> **Status: early development (v0.4.0). Not ready for production.**
 > The main flow works and is tested on MongoDB 8.0.
 > See [what is missing](#not-there-yet).
 
@@ -159,6 +159,10 @@ until an admin writes one. Each agent policy is one of two kinds:
   - All reads of one request share a limit: 1,000 documents and 5 MB (the
     policy can change both). Then the agent must ask again. The approver sees
     on the request what the agent read, also over the last 24 hours.
+  - You can mark **private fields**, for example `email` or `profile.phone`.
+    Admins and database managers set them on the Databases page. Agents never
+    get them: not in a result, a filter or a sort. leasegate removes them
+    before the query runs.
 - **Temporary user:** the agent gets a user and password, like a person.
   MongoDB limits collections, rights and time, but leasegate does not see the
   queries.
@@ -185,12 +189,17 @@ wrong approval is not a big problem, and give the key to an agent that does
 nothing else.
 
 Good to know:
-- There is no field hiding yet. The read and write limits do not apply to a
-  temporary user, because it connects to MongoDB directly.
+- The read and write limits do not apply to a temporary user, because it
+  connects to MongoDB directly.
+- Private fields have a price: agents cannot write to a collection that has
+  them. In a whole database that has them, agents get no temporary user and
+  cannot read views.
+- leasegate hides private fields, MongoDB does not. A new field, a copy in
+  another collection or a renamed collection is not hidden.
 - The read limit counts one request. If you let agents approve requests, an
   agent can get a new limit again without a person.
 - What the agent reads, it may send to its AI provider. Give agents only data
-  that may leave your company, for example a view without private fields.
+  that may leave your company, and mark the other fields as private.
 - If a permanent database password is on the same computer, the agent can use
   it and skip leasegate. Remove those passwords.
 - Tested with an MCP client connection and with test programs. Not yet tested

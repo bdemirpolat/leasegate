@@ -33,3 +33,13 @@ func (h *Handler) UpdateCluster(w http.ResponseWriter, r *http.Request) {
 	res, err := h.svc.UpdateCluster(r.Context(), currentUser(r), r.PathValue("id"), in)
 	h.reply(w, r, res, err)
 }
+
+// SavePrivateFields replaces the fields of a cluster that agents never read.
+func (h *Handler) SavePrivateFields(w http.ResponseWriter, r *http.Request) {
+	var in service.SavePrivateFieldsInput
+	if err := decode(r, &in); err != nil {
+		h.writeError(w, r, err)
+		return
+	}
+	h.reply(w, r, nil, h.svc.SavePrivateFields(r.Context(), currentUser(r), r.PathValue("id"), in))
+}

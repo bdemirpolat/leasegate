@@ -147,6 +147,9 @@ func (s *Service) SavePolicy(ctx context.Context, actor model.User, id string, i
 			return errNoWriteUser
 		}
 	}
+	if in.Agents == model.AgentCredential && privateIn(cluster, in.Resources) {
+		return errPrivateUser
+	}
 	if err := s.checkGroups(ctx, slices.Concat(in.Requesters, approverGroups(in.Steps)), cluster.AllowedIDPs); err != nil {
 		return err
 	}

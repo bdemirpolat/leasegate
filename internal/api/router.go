@@ -112,6 +112,7 @@ func NewRouter(svc *service.Service, tel *telemetry.Telemetry, box *secret.Box, 
 	mux.HandleFunc("GET /api/clusters", h.requireUser(h.ListClusters))
 	mux.HandleFunc("POST /api/clusters", h.requireUser(h.limitBy(h.checkLimiter, userKeyFn, h.AddCluster)))
 	mux.HandleFunc("PUT /api/clusters/{id}", h.requireUser(h.limitBy(h.checkLimiter, userKeyFn, h.UpdateCluster)))
+	mux.HandleFunc("PUT /api/clusters/{id}/private-fields", h.requireUser(h.SavePrivateFields))
 	mux.HandleFunc("GET /api/policies", h.requireUser(h.ListPolicies))
 	mux.HandleFunc("POST /api/policies", h.requireUser(h.AddPolicy))
 	mux.HandleFunc("PUT /api/policies/{id}", h.requireUser(h.UpdatePolicy))

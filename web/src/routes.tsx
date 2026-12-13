@@ -33,13 +33,16 @@ export function Pages({ me, redirectBase, passwordLogin }: Props) {
         <Route path="profile" element={<ProfilePage me={me} />} />
         {manages && (
           <>
+            <Route
+              path="databases"
+              element={<ClustersPage admin={me.is_admin} />}
+            />
             <Route path="policies" element={<PoliciesPage />} />
             <Route path="audit" element={<AuditPage />} />
           </>
         )}
         {me.is_admin && (
           <>
-            <Route path="databases" element={<ClustersPage />} />
             <Route path="groups" element={<GroupsPage />} />
             <Route
               path="users"

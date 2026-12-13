@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
+	"strings"
 	"time"
 
 	"go.mongodb.org/mongo-driver/v2/bson"
@@ -60,6 +62,13 @@ type Cluster struct {
 	Kind        string   `json:"kind,omitempty"`
 	QueriesOnly bool     `json:"queries_only"` // no temporary users
 	CanWrite    bool     `json:"can_write"`    // false: queries only and no write user
+	// PrivateFields are the fields agents never read.
+	PrivateFields []model.PrivateFields `json:"private_fields"`
+}
+
+// SavePrivateFieldsInput is the body of PUT /api/clusters/{id}/private-fields.
+type SavePrivateFieldsInput struct {
+	PrivateFields []model.PrivateFields `json:"private_fields" validate:"max=200,dive"`
 }
 
 // ListClusters returns the clusters the actor manages.
@@ -71,7 +80,8 @@ func (s *Service) ListClusters(ctx context.Context, actor model.User) ([]Cluster
 	list := make([]Cluster, len(managed))
 	for i, c := range managed {
 		list[i] = Cluster{ID: c.ID, Name: c.Name, AllowedIDPs: c.AllowedIDPs, Managers: c.Managers, NoTLS: c.NoTLS,
-			Kind: c.Kind, QueriesOnly: c.Limited(), CanWrite: !c.Limited() || c.WriteURI != nil}
+			Kind: c.Kind, QueriesOnly: c.Limited(), CanWrite: !c.Limited() || c.WriteURI != nil,
+			PrivateFields: append([]model.PrivateFields{}, c.Private...)}
 	}
 	return list, nil
 }
@@ -112,6 +122,12 @@ func (s *Service) UpdateCluster(ctx context.Context, actor model.User, id string
 		} else if err := s.checkMove(ctx, old, in.URI); err != nil {
 			return err
 		}
+		// Read again inside the transaction: a manager may save them meanwhile.
+		now, err := findOne[model.Cluster](ctx, s.db.Collection(model.ClusterCollection), id)
+		if err != nil {
+			return err
+		}
+		doc.Private = now.Private
 		if _, err := s.db.Collection(model.ClusterCollection).ReplaceOne(ctx, bson.D{{Key: "_id", Value: id}}, doc); err != nil {
 			return err
 		}
@@ -122,6 +138,71 @@ func (s *Service) UpdateCluster(ctx context.Context, actor model.User, id string
 	})
 	s.wakeRevoker()
 	return res, err
+}
+
+// SavePrivateFields replaces the private fields of a cluster. Temporary users
+// of agents on those databases are removed.
+func (s *Service) SavePrivateFields(ctx context.Context, actor model.User, id string, in SavePrivateFieldsInput) error {
+	v, err := s.viewer(ctx, actor)
+	if err != nil {
+		return err
+	}
+	if !v.manages(id) {
+		return errForbidden
+	}
+	if _, ok := v.clusters[id]; !ok {
+		return errNotFound
+	}
+	private, names, err := cleanPrivateFields(in.PrivateFields)
+	if err != nil {
+		return err
+	}
+	err = s.inTx(ctx, func(ctx context.Context) error {
+		if _, err := s.db.Collection(model.ClusterCollection).UpdateOne(ctx, bson.D{{Key: "_id", Value: id}},
+			bson.D{{Key: "$set", Value: bson.D{{Key: "private", Value: private}}}}); err != nil {
+			return fmt.Errorf("save private fields of %s: %w", id, err)
+		}
+		event := byUser(actor, model.ActionPrivateFieldsSaved)
+		event.Target, event.ClusterID, event.Details = id, id, names
+		return s.audit(ctx, event)
+	})
+	s.wakeRevoker()
+	return err
+}
+
+// cleanPrivateFields checks the names and drops a field that another one
+// covers, because MongoDB refuses both together. names is for the audit log.
+func cleanPrivateFields(in []model.PrivateFields) (out []model.PrivateFields, names string, err error) {
+	out, seen, list := []model.PrivateFields{}, map[string]bool{}, []string{}
+	for _, p := range in {
+		db, collection, _ := strings.Cut(p.Collection, ".")
+		if !validResource(p.Collection) || collection == "*" || db == "" || seen[p.Collection] ||
+			slices.ContainsFunc(p.Fields, func(f string) bool { return !validFieldPath(f) }) {
+			return nil, "", errPrivateName
+		}
+		seen[p.Collection] = true
+		var fields []string
+		for _, f := range slices.Sorted(slices.Values(p.Fields)) {
+			if !slices.ContainsFunc(fields, func(kept string) bool { return f == kept || strings.HasPrefix(f, kept+".") }) {
+				fields = append(fields, f)
+			}
+		}
+		out = append(out, model.PrivateFields{Collection: p.Collection, Fields: fields})
+		list = append(list, p.Collection+": "+strings.Join(fields, ", "))
+	}
+	if len(list) == 0 {
+		return out, "none", nil
+	}
+	return out, strings.Join(list, "; "), nil
+}
+
+// validFieldPath refuses a number as a part: $unset reads "a.0" as a field
+// named "0", so an array item would stay visible.
+func validFieldPath(path string) bool {
+	return !slices.ContainsFunc(strings.Split(path, "."), func(part string) bool {
+		_, err := strconv.Atoi(part)
+		return err == nil || part == "" || strings.HasPrefix(part, "$") || strings.ContainsRune(part, 0) || part != strings.TrimSpace(part)
+	})
 }
 
 func (s *Service) saveCluster(ctx context.Context, actor model.User, id string, in SaveClusterInput,

@@ -42,6 +42,29 @@ type Cluster struct {
 	// queries with them. Ask Limited, not this field.
 	QueriesOnly bool   `bson:"queries_only,omitempty"`
 	WriteURI    []byte `bson:"write_uri,omitempty" json:"-"` // sealed
+	// Private are the fields agents never read.
+	Private []PrivateFields `bson:"private,omitempty"`
+}
+
+// PrivateFields are the fields of one collection that agents never read.
+type PrivateFields struct {
+	Collection string   `bson:"collection" json:"collection" validate:"required,max=200"` // "db.collection"
+	Fields     []string `bson:"fields" json:"fields" validate:"required,min=1,max=100,dive,max=200"`
+}
+
+// PrivateFieldsOf are the private fields of a collection, "db.collection".
+func (c Cluster) PrivateFieldsOf(collection string) []string {
+	for _, p := range c.Private {
+		if p.Collection == collection {
+			return p.Fields
+		}
+	}
+	return nil
+}
+
+// PrivateIn reports whether a database has a collection with private fields.
+func (c Cluster) PrivateIn(db string) bool {
+	return slices.ContainsFunc(c.Private, func(p PrivateFields) bool { return strings.HasPrefix(p.Collection, db+".") })
 }
 
 // ClusterAtlas is the Kind of MongoDB Atlas clusters.

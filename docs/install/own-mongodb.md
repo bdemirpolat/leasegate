@@ -66,7 +66,7 @@ docker logs leasegate
 ```
 
 The image is also at `ghcr.io/bdemirpolat/leasegate`, for amd64 and arm64. In
-production, use a version such as `0.3.0` instead of `latest`.
+production, use a version such as `0.4.0` instead of `latest`.
 
 With SSO, the log shows a one-time setup token. Open the app, enter it and add
 your identity provider. With password login, log in with the email and password

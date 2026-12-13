@@ -80,6 +80,16 @@ func (s *Service) RunQuery(ctx context.Context, actor model.User, in RunQueryInp
 	if !covered {
 		return QueryResult{}, errPolicyNotForYou
 	}
+	// Checked here too: an insert does not reach the database before approval.
+	if write {
+		cluster, err := findOne[model.Cluster](ctx, s.db.Collection(model.ClusterCollection), req.ClusterID)
+		if err != nil {
+			return QueryResult{}, err
+		}
+		if len(cluster.PrivateFieldsOf(in.Database+"."+in.Collection)) > 0 {
+			return QueryResult{}, errPrivateWrite
+		}
+	}
 	if req, err = s.openWindow(ctx, actor, req); err != nil {
 		return QueryResult{}, err
 	}
@@ -472,6 +482,10 @@ func (s *Service) runFor(ctx context.Context, req model.Request, query target.Qu
 	cluster, err := findOne[model.Cluster](ctx, s.db.Collection(model.ClusterCollection), req.ClusterID)
 	if err != nil {
 		return target.Result{}, err
+	}
+	if !req.Requester.AgentID.IsZero() {
+		query.Private = cluster.PrivateFieldsOf(query.Database + "." + query.Collection)
+		query.NoViews = cluster.PrivateIn(query.Database)
 	}
 	if !cluster.Limited() {
 		return s.runAsTemporaryUser(ctx, req, query, write)
