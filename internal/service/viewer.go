@@ -16,6 +16,8 @@ type viewer struct {
 	model.User
 	groups   []string
 	clusters map[string]model.Cluster
+	owner    bool // decides who sees the history
+	history  bool // sees the whole history: the owner and who they chose
 }
 
 func (s *Service) viewer(ctx context.Context, user model.User) (viewer, error) {
@@ -40,6 +42,18 @@ func (s *Service) viewer(ctx context.Context, user model.User) (viewer, error) {
 	for _, c := range clusters {
 		v.clusters[c.ID] = c
 	}
+	if v.Agent == nil {
+		chosen, _, err := readSetting[model.HistoryViewers](ctx, s, model.HistoryViewersID)
+		if err != nil {
+			return viewer{}, err
+		}
+		owner, err := s.owner(ctx)
+		if err != nil {
+			return viewer{}, err
+		}
+		v.owner = v.ID == owner
+		v.history = v.owner || v.inAny(chosen.Groups) || slices.Contains(chosen.Users, v.ID.Hex())
+	}
 	return v, nil
 }
 
@@ -54,7 +68,23 @@ func (v viewer) allowed(clusterID string) bool {
 
 // manages is true for admins and for the managers of the cluster.
 func (v viewer) manages(clusterID string) bool {
-	return v.Agent == nil && (v.IsAdmin || v.allowed(clusterID) && v.inAny(v.clusters[clusterID].Managers))
+	return v.Agent == nil && v.IsAdmin || v.namedManager(clusterID)
+}
+
+// namedManager is true for the managers of the cluster, not for every admin.
+func (v viewer) namedManager(clusterID string) bool {
+	return v.Agent == nil && v.allowed(clusterID) && v.inAny(v.clusters[clusterID].Managers)
+}
+
+// approves is true when the viewer is an approver of any step of the request.
+func (v viewer) approves(r model.Request) bool {
+	return v.allowed(r.ClusterID) && slices.ContainsFunc(r.Steps, func(s model.PolicyStep) bool { return v.inAny(s.Approvers) })
+}
+
+// readsQueries is true when the viewer may read the query texts of a request
+// that they see. Being an admin is not enough. What an agent sees, it reads.
+func (v viewer) readsQueries(r model.Request) bool {
+	return v.Agent != nil || r.Requester.ID == v.ID || v.history || v.namedManager(r.ClusterID) || v.approves(r)
 }
 
 // covers checks that a policy gives the viewer this access today.
@@ -120,12 +150,28 @@ func (v viewer) mayDecide(r model.Request) bool {
 func needsCode(s model.PolicyStep) bool { return s.RequireCode }
 
 // agentMay is true when a person asks, or an agent that may approve this step.
+// Write access is only allowed by a person.
 func (v viewer) agentMay(r model.Request) bool {
 	if v.Agent == nil {
 		return true
 	}
 	step := r.Steps[min(len(r.Approvals), len(r.Steps)-1)]
-	return v.Agent.Approves && step.AllowAgents && !step.RequireCode
+	c := v.clusters[r.ClusterID]
+	// The last step, with no person before it, would be agents alone.
+	alone := c.RequirePerson && len(r.Approvals) >= len(r.Steps)-1 &&
+		!slices.ContainsFunc(r.Approvals, func(a model.Approval) bool { return a.By.AgentID.IsZero() })
+	return v.Agent.Approves && step.AllowAgents && !step.RequireCode && r.Access == model.AccessRead &&
+		!alone && !sensitive(c, r.Resources)
+}
+
+// sensitive is true when the resources touch a sensitive one, in any direction:
+// "db.*" covers a sensitive collection of db.
+func sensitive(c model.Cluster, resources []string) bool {
+	return slices.ContainsFunc(resources, func(r string) bool {
+		return slices.ContainsFunc(c.Sensitive, func(s string) bool {
+			return model.Covers([]string{s}, r) || model.Covers([]string{r}, s)
+		})
+	})
 }
 
 // mayApprove checks the approval rules for the current step of a request.
@@ -146,15 +192,15 @@ func (v viewer) mayApprove(r model.Request) error {
 // same is true for the same person, also when they use accounts in two IdPs.
 func (v viewer) same(p model.Person) bool { return v.ID == p.ID || v.Email == p.Email }
 
-// sees is true for the requester, the approvers of any step and the managers.
+// sees is true for the requester, the approvers of any step, the managers,
+// admins and history viewers. Seeing gives no right: each action checks its own.
 // An agent sees its own requests, and what it may approve or has approved.
 func (v viewer) sees(r model.Request) bool {
 	if v.Agent != nil {
 		return v.is(r.Requester) || r.Status == model.StatusPending && v.mayApprove(r) == nil || v.mayDecide(r) ||
 			slices.ContainsFunc(r.Approvals, func(a model.Approval) bool { return a.By.AgentID == v.Agent.ID })
 	}
-	return r.Requester.ID == v.ID || v.manages(r.ClusterID) ||
-		v.allowed(r.ClusterID) && slices.ContainsFunc(r.Steps, func(s model.PolicyStep) bool { return v.inAny(s.Approvers) })
+	return r.Requester.ID == v.ID || v.history || v.manages(r.ClusterID) || v.approves(r)
 }
 
 // managedClusters returns the clusters the user manages, sorted by name.

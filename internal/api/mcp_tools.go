@@ -118,7 +118,7 @@ var mcpTools = []mcpTool{
 		func(h *Handler, ctx context.Context, user model.User, _ struct{}) (any, error) {
 			return h.svc.ListApprovals(ctx, user)
 		})),
-	approvalTool(tool("approve_request", "Approve the current step of a request. Only when your owner's rules say it is fine; if in doubt, leave it for a person.", requestIDSchema,
+	approvalTool(tool("approve_request", "Approve the current step of a read request. Only when your owner's rules say it is fine; if in doubt, leave it for a person.", requestIDSchema,
 		func(h *Handler, ctx context.Context, user model.User, in requestIDInput) (any, error) {
 			return done(h.svc.ApproveRequest(ctx, user, in.RequestID, service.CodeInput{}))
 		})),

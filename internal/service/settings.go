@@ -98,6 +98,34 @@ func (s *Service) SetDebug(ctx context.Context, actor model.User, in SetDebugInp
 	return nil
 }
 
+// SaveTimeZoneInput is the body of PUT /api/settings/time-zone.
+type SaveTimeZoneInput struct {
+	TimeZone string `json:"time_zone" validate:"required,max=64"`
+}
+
+// SaveTimeZone changes the zone the web app shows times in. Everything is
+// stored and logged in UTC.
+func (s *Service) SaveTimeZone(ctx context.Context, actor model.User, in SaveTimeZoneInput) error {
+	if !actor.IsAdmin {
+		return errForbidden
+	}
+	// "Local" loads, but means the zone of the server.
+	if _, err := time.LoadLocation(in.TimeZone); err != nil || in.TimeZone == "Local" {
+		return errTimeZone
+	}
+	event := byUser(actor, model.ActionTimeZone)
+	event.Details = in.TimeZone
+	return s.saveSetting(ctx, model.TimeZoneID, model.TimeZone{ID: model.TimeZoneID, Name: in.TimeZone}, event)
+}
+
+func (s *Service) timeZone(ctx context.Context) (string, error) {
+	doc, found, err := readSetting[model.TimeZone](ctx, s, model.TimeZoneID)
+	if err != nil || !found {
+		return "UTC", err
+	}
+	return doc.Name, nil
+}
+
 // readSettings takes over changes that another server saved. When the database
 // does not answer, the last values stay.
 func (s *Service) readSettings(ctx context.Context) error {

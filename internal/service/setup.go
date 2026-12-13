@@ -106,7 +106,10 @@ func (s *Service) VerifySetupToken(ctx context.Context, in VerifySetupTokenInput
 }
 
 // finishSetup closes the setup. Call it inside inTx.
-func (s *Service) finishSetup(ctx context.Context) error {
+func (s *Service) finishSetup(ctx context.Context, owner bson.ObjectID) error {
+	if err := s.setOwner(ctx, owner); err != nil {
+		return err
+	}
 	_, err := s.db.Collection(model.SettingsCollection).UpdateOne(ctx,
 		bson.D{{Key: "_id", Value: model.SetupID}},
 		bson.D{{Key: "$set", Value: bson.D{{Key: "completed_at", Value: s.now()}}}},

@@ -28,6 +28,7 @@ const (
 	ActionClusterSaved        = "cluster_saved"
 	ActionPasswordChanged     = "cluster_password_changed"
 	ActionPrivateFieldsSaved  = "private_fields_saved"
+	ActionAgentGuardsSaved    = "agent_guards_saved"
 	ActionPolicySaved         = "policy_saved"
 	ActionPolicyDeleted       = "policy_deleted"
 	ActionGroupSaved          = "group_saved"
@@ -68,6 +69,9 @@ const (
 	ActionUserEnabled         = "user_enabled"
 	ActionUserDisabled        = "user_disabled"
 	ActionQueryRejected       = "query_rejected"
+	ActionHistoryViewers      = "history_viewers_changed"
+	ActionTimeZone            = "time_zone_changed"
+	ActionOwnerChanged        = "owner_changed"
 )
 
 // AuditEvent is one entry of the audit log.

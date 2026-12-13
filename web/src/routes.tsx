@@ -4,6 +4,7 @@ import { useClusters } from './api/clusters'
 import { Layout } from './components/Layout'
 import { Muted } from './components/Muted'
 import { Page } from './components/Page'
+import { ActivityPage } from './pages/activity/ActivityPage'
 import { AuditPage } from './pages/audit/AuditPage'
 import { ClustersPage } from './pages/clusters/ClustersPage'
 import { GroupsPage } from './pages/groups/GroupsPage'
@@ -11,6 +12,7 @@ import { IdPsPage } from './pages/idps/IdPsPage'
 import { NotificationsPage } from './pages/notifications/NotificationsPage'
 import { PoliciesPage } from './pages/policies/PoliciesPage'
 import { ProfilePage } from './pages/profile/ProfilePage'
+import { HistoryPage } from './pages/requests/HistoryPage'
 import { NewRequestPage } from './pages/requests/NewRequestPage'
 import { RequestPage } from './pages/requests/RequestPage'
 import { RequestsPage } from './pages/requests/RequestsPage'
@@ -31,6 +33,15 @@ export function Pages({ me, redirectBase, passwordLogin }: Props) {
         <Route path="requests/:id" element={<RequestPage />} />
         <Route path="notifications" element={<NotificationsPage />} />
         <Route path="profile" element={<ProfilePage me={me} />} />
+        {me.can_see_history && (
+          <>
+            <Route path="activity" element={<ActivityPage />} />
+            <Route
+              path="history"
+              element={<HistoryPage owner={!!me.is_owner} />}
+            />
+          </>
+        )}
         {manages && (
           <>
             <Route

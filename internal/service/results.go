@@ -170,7 +170,7 @@ func (s *Service) runRequest(ctx context.Context, req model.Request) error {
 		return err
 	}
 	ctx = context.WithoutCancel(ctx) // it started: finish and record it
-	saved := model.Query{ID: bson.NewObjectID(), RequestID: req.ID, Time: s.now(), Operation: exact.Operation,
+	saved := model.Query{ID: bson.NewObjectID(), RequestID: req.ID, ClusterID: req.ClusterID, Time: s.now(), Operation: exact.Operation,
 		Database: exact.Database, Collection: exact.Collection, Text: exact.Text, Status: model.QueryDone}
 	res, runErr := s.runFor(ctx, req, query, isWrite(exact.Operation))
 	outcome := s.saveOutcome(ctx, actor, req, &saved, res, runErr, true)

@@ -87,6 +87,14 @@ func New(ctx context.Context, cfg config.Config, box *secret.Box, log *slog.Logg
 		_ = client.Disconnect(ctx)
 		return nil, err
 	}
+	if err := s.addQueryClusters(ctx); err != nil {
+		_ = client.Disconnect(ctx)
+		return nil, err
+	}
+	if err := s.adoptOwner(ctx); err != nil {
+		_ = client.Disconnect(ctx)
+		return nil, err
+	}
 	log.Info("connected to metadata database", "database", cfg.DatabaseName)
 	tel.UseState(s.state)
 	return s, nil

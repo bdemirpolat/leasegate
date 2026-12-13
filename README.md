@@ -172,16 +172,21 @@ Removing the key ends its access at once.
 
 ### Agents that approve
 
-A team lead or DBA can let their own agent approve **requests**. This is off by
-default and needs two switches:
+A team lead or DBA can let their own agent approve **requests for read
+access**. This is off by default and needs two switches:
 
 - an admin allows it on a policy step ("Let the approvers' agents approve"),
 - the approver allows it on their own agent key.
 
 A step asks for a 6-digit code **or** lets agents approve, never both. The
 usual rules stay: only an approver of that step, never their own request. The
-audit log shows that the agent did it. An agent can never approve a write,
-only a person can.
+audit log shows that the agent did it, and the owner of the agent is told (in
+the app, and by email if email is set up). An agent can never approve write
+access or a write, only a person can.
+
+Admins and database managers can limit this more per database, under **Agent
+approvals**: list sensitive collections that agents never approve, and require
+that a person approves too, so agents alone cannot complete a request.
 
 **Know the risk:** an agent reads text written by the person who asks (the
 reason). That text can try to trick it into approving. Use this only where a
@@ -226,6 +231,17 @@ Good to know:
   and write queries, no temporary users.
 - **Notifications:** in the app and by email.
 - **Audit log:** every login, change, approval, temporary user and agent query.
+- **History:** who asked, who approved and every query leasegate ran, with its
+  text. Query results are not in it, and neither is what people do with a
+  temporary user.
+- **Activity:** one page for the last 24 hours: which people and agents had
+  access to which databases and collections, as a diagram, queries per hour
+  and who approved what.
+- **Owner:** the person who does the setup. Only the owner, and the groups or
+  people the owner chooses, see History and Activity. Database managers see
+  those of their databases. Other admins cannot take the owner's place, and
+  the owner can hand the role to another admin.
+- **Time zone:** an admin chooses the zone times are shown in. Default UTC.
 - **For operators:** health checks, JSON logs, debug mode from the web app, a
   monitoring page, Prometheus metrics and OpenTelemetry.
 
@@ -267,6 +283,10 @@ decrypt them. Protect the server and keep the key apart from backups.
 - Logs hold no passwords, tokens or connection strings.
 - Results of approved queries are stored encrypted, shown only to the person
   who asked, and deleted after a short time.
+- Query texts stay in leasegate's database. The owner, history viewers,
+  approvers of the request and database managers read them, other admins do
+  not. They can hold data, for example the documents of an insert. An admin can
+  still make themselves a manager of a database: the audit log shows it.
 - Password accounts (if turned on) always need a 6-digit code to log in. This
   has had no outside security review.
 
@@ -389,6 +409,8 @@ It sends `/api` calls to the Go server.
 - **The only admin lost the password or phone** (password login): run
   `leasegate reset-login admin@example.com` on the server. It prints a one-time
   link.
+- **The owner left:** run `leasegate set-owner admin@example.com` on the
+  server. The person must already be an admin.
 
 ### Monitoring
 

@@ -32,3 +32,8 @@
 .open {
   text-align: right;
 }
+
+/* Keeps the query readable on a narrow screen: the table scrolls instead. */
+.what {
+  min-width: 24ch;
+}

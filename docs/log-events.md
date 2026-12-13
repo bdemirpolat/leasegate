@@ -13,6 +13,8 @@ this table.
 | `debug mode is on`, `debug mode is off` (web app, also when its time ends) | Info | the operator sees why the log grows. Who did it is on the `debug_changed` event line |
 | `connected to metadata database`, `listening`, `shutting down` | Info | normal events |
 | setup token, repair token, link of `reset-login` | Warn | the operator must see and use them |
+| `the owner was changed` (`set-owner` command) | Warn | somebody with server access did it |
+| `no owner: the person who finished the setup is gone` | Warn | run `set-owner` |
 | `close metadata database` failed | Error | a person should look |
 | errors of Go's HTTP server, panics | Error | unexpected |
 | `all stored secrets now use the new key` | Info | result of `change-key` |

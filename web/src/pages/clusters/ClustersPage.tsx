@@ -9,17 +9,20 @@ import { Loaded } from '../../components/Loaded'
 import { Muted } from '../../components/Muted'
 import { Page } from '../../components/Page'
 import { Table } from '../../components/Table'
+import { AgentGuardsForm } from './AgentGuardsForm'
 import { ClusterForm } from './ClusterForm'
 import { PrivateFieldsForm } from './PrivateFieldsForm'
+import styles from './ClustersPage.module.css'
 
 /**
  * Admins connect databases and choose who may use and manage them. Managers
- * set the private fields of theirs.
+ * set the private fields and agent approvals of theirs.
  */
 export function ClustersPage({ admin }: { admin: boolean }) {
   const clusters = useClusters()
   const [open, setOpen] = useState<Cluster | 'new'>()
   const [hiding, setHiding] = useState<Cluster>()
+  const [guarding, setGuarding] = useState<Cluster>()
   const groupLabel = useGroupLabel()
   return (
     <Page
@@ -39,7 +42,7 @@ export function ClustersPage({ admin }: { admin: boolean }) {
           <Table columns={['Name', 'Identity providers', 'Managers', '']}>
             {list.map((c) => (
               <tr key={c.id}>
-                <td>
+                <td className={styles.name}>
                   <strong>{c.name}</strong>
                   {c.no_tls && <Badge>No TLS</Badge>}
                   {c.queries_only && (
@@ -60,6 +63,12 @@ export function ClustersPage({ admin }: { admin: boolean }) {
                         .join(', ')}
                     </Muted>
                   )}
+                  {c.sensitive.length > 0 && (
+                    <Muted>
+                      Agents never approve: {c.sensitive.join(', ')}
+                    </Muted>
+                  )}
+                  {c.require_person && <Muted>A person must approve</Muted>}
                 </td>
                 <td>{c.allowed_idps.join(', ')}</td>
                 <td>
@@ -67,7 +76,7 @@ export function ClustersPage({ admin }: { admin: boolean }) {
                     <Muted>Only admins</Muted>
                   )}
                 </td>
-                <td>
+                <td className={styles.buttons}>
                   <FormButtons>
                     {admin && (
                       <Button
@@ -85,6 +94,13 @@ export function ClustersPage({ admin }: { admin: boolean }) {
                     >
                       Private fields
                     </Button>
+                    <Button
+                      variant="secondary"
+                      aria-label={`Agent approvals on ${c.name}`}
+                      onClick={() => setGuarding(c)}
+                    >
+                      Agent approvals
+                    </Button>
                   </FormButtons>
                 </td>
               </tr>
@@ -96,6 +112,12 @@ export function ClustersPage({ admin }: { admin: boolean }) {
         <PrivateFieldsForm
           cluster={hiding}
           onClose={() => setHiding(undefined)}
+        />
+      )}
+      {guarding && (
+        <AgentGuardsForm
+          cluster={guarding}
+          onClose={() => setGuarding(undefined)}
         />
       )}
       {open && (

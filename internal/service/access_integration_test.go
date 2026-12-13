@@ -49,6 +49,10 @@ func newCompany(t *testing.T) *company {
 	}
 	c.admin = c.newUser("acme", "admin@x.com")
 	c.admin.IsAdmin = true
+	_, err := c.db.Collection(model.UserCollection).UpdateOne(ctx, bson.D{{Key: "_id", Value: c.admin.ID}},
+		bson.D{{Key: "$set", Value: bson.D{{Key: "is_admin", Value: true}}}})
+	c.want(err, nil)
+	c.want(c.setOwner(ctx, c.admin.ID), nil)
 	c.dev = c.newUser("acme", "dev@x.com", "developers")
 	c.lead = c.newUser("acme", "lead@x.com", "leads")
 	c.dba = c.newUser("acme", "dba@x.com", "dba")
@@ -400,7 +404,8 @@ func TestLostRights(t *testing.T) {
 			return err
 		}},
 		{"IdP turned off", func(ctx context.Context, c *company) error {
-			c.admin.IDPID = "partner" // an admin cannot turn off their own IdP
+			c.admin.IDPID = "partner"                  // an admin cannot turn off their own IdP
+			c.want(c.setOwner(ctx, c.partner.ID), nil) // nor the owner's
 			return c.SetIDPEnabled(ctx, c.admin, "acme", SetIDPEnabledInput{Enabled: new(false)})
 		}},
 	}

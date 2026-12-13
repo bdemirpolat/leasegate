@@ -26,6 +26,8 @@ test('saves one collection per line', async () => {
         no_tls: false,
         queries_only: false,
         can_write: true,
+        sensitive: [],
+        require_person: false,
         private_fields: [{ collection: 'shop.users', fields: ['email'] }],
       }}
       onClose={onClose}

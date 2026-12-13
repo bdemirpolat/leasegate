@@ -156,8 +156,8 @@ docker compose logs setup</code></pre>
           </li>
           <li>Or it gets a temporary user, like a person.</li>
           <li>
-            If you turn it on, an approver's own agent can approve requests
-            too, never a write. It is off by default and never works together
+            If you turn it on, an approver's own agent can approve
+            requests for read access, never a write. It is off by default and never works together
             with a 6-digit code.
           </li>
         </ul>
@@ -228,6 +228,20 @@ docker compose logs setup</code></pre>
           <li>
             <h3>Audit log</h3>
             <p>Every login, change, approval, temporary user and agent query.</p>
+          </li>
+          <li>
+            <h3>History</h3>
+            <p>
+              Who asked, who approved and which query ran, never its result.
+              The owner of leasegate chooses who sees it.
+            </p>
+          </li>
+          <li>
+            <h3>Activity</h3>
+            <p>
+              The last 24 hours as a diagram: which people and agents had access
+              to which collections.
+            </p>
           </li>
           <li>
             <h3>Monitoring</h3>

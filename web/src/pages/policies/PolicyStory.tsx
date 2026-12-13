@@ -45,7 +45,7 @@ export function PolicyStory({
               must approve
               {step.require_code && ' with a 6-digit code'}.
               {step.allow_agents &&
-                ' An approver can also let their agent do this.'}
+                ' An approver can also let their agent do this for read access.'}
             </p>
           </li>
         ))}

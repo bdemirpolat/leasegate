@@ -92,6 +92,16 @@ func (s *Service) SaveLocalGroup(ctx context.Context, actor model.User, name str
 		return errGroupName
 	}
 	id := model.LocalIDP + "/" + name
+	// Or an admin could add themselves to a group that sees the history.
+	chosen, _, err := readSetting[model.HistoryViewers](ctx, s, model.HistoryViewersID)
+	if err != nil {
+		return err
+	}
+	if slices.Contains(chosen.Groups, id) {
+		if err := s.checkOwner(ctx, actor); err != nil {
+			return err
+		}
+	}
 	return s.inTx(ctx, func(ctx context.Context) error {
 		_, err := s.db.Collection(model.GroupCollection).ReplaceOne(ctx, bson.D{{Key: "_id", Value: id}},
 			model.Group{ID: id, IDPID: model.LocalIDP, Name: name, Members: in.Members}, options.Replace().SetUpsert(true))

@@ -166,6 +166,9 @@ func (s *Service) ResetAuthenticator(ctx context.Context, actor model.User, id s
 	if err != nil {
 		return err
 	}
+	if err := s.checkNotOwner(ctx, user.ID); err != nil {
+		return err
+	}
 	if user.IDPID == model.LocalIDP {
 		return errUseNewLink // without an app, their password alone would be enough
 	}

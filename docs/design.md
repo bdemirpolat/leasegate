@@ -439,8 +439,15 @@ more than the admin gives to agents.
   code, and a code is there to prove that a person acts.
 - Everything else is as for a person: the owner must be in the approver groups
   now, never the own request or the own agent's request, one step per person.
-- This covers requests only. A write of a query is approved by a person
-  (4.8).
+- **Read access only.** An agent never approves or rejects a request with
+  write access, also not a one-query write. A write of a query is approved by a
+  person (4.8). An agent may still reject a waiting write.
+- **Guards per database** (admins and cluster managers, audited, checked at
+  approval time):
+  - Sensitive collections (`db.collection` or `db.*`): an agent never approves
+    or rejects a request that touches one, also through `db.*`.
+  - Person required: the last step cannot be approved by an agent when no
+    person approved a step before. With one step, agents never approve.
 - Tools for such a key: `list_approvals`, `approve_request`, `reject_request`,
   `reject_query`. The audit log shows the agent's name.
 - Known risk: the reason is text of the requester, and can try to steer the
@@ -542,6 +549,59 @@ Tried on MongoDB 8.0: after `$unset`, a filter, `$expr`, `$$ROOT` and a sort
 see nothing of the field; `$unionWith` gets it back, so the stage list is
 needed. `$match` after `$unset` still uses the index, `$sort` after it does
 not.
+
+### 4.9 History (built)
+
+One page shows who asked for what, who approved, and every query leasegate
+ran. It never shows what a query returned: that stays with the requester
+(4.4). The error text of a query is hidden too, because it can quote data.
+Query texts are shown, also the documents of an `insertMany`.
+
+- The **owner** (4.10) sees the whole history, and only the owner chooses who
+  else does: any groups (of an IdP or local) and single people. The choice is
+  audited.
+- A **viewer** sees all databases, also those of other IdPs, and can open any
+  request. It gives no other right: no approve, no revoke, no results, no audit
+  log.
+- **Managers named on a database** see its history.
+- **Admins** have no right to the history by being admin. They still see the
+  list of requests, so they can end access, but not the query texts in it.
+- Agents never have this right.
+- Not in the history: what a person did with a temporary user. That connection
+  goes straight to MongoDB, so leasegate does not see it.
+- Scale: pages of 100 with an "older than" cursor. A query stores the cluster
+  of its request, so no list needs a join (old queries get it on start).
+
+**Activity page.** The last 24 hours, for the same people: who (people and
+agents) had access to which databases and collections as a diagram and a table,
+requests and queries per hour, and who approved and rejected what (from the
+audit log). It says "had access to": leasegate does not see what a temporary
+user did. The server adds up the numbers and returns at most 200 lines of
+access and 30 decisions.
+
+**Time zone.** An admin chooses the zone the web app shows times in, for
+everybody, with its name (like "GMT+3"). Default UTC. Data and logs stay in
+UTC.
+
+### 4.10 Owner (built, decided 2026-12-13)
+
+The person who finishes the setup is the owner. There is exactly one.
+
+- **Protected from other admins:** removing the owner's admin rights, turning
+  their account off, a new login link, resetting their authenticator app and
+  disabling their IdP. Also only the owner can change the members of a local
+  group that has history access, or make a new login link for somebody who
+  sees the history. Otherwise an admin could take the right for themselves.
+- **Handover:** the owner can give the role to another admin, for example
+  before leaving. If the owner is gone, `leasegate set-owner EMAIL` sets another
+  admin.
+- **Existing installs:** the owner is the person of the "setup completed" audit
+  event, set at start. If that person is gone, the server command sets one.
+- Every one of these actions is audited.
+
+Limit: an admin can still name themselves manager of a database and then see
+its history. leasegate does not stop this, but the audit log shows it. A
+person who controls the server or the IdP is not stopped either.
 
 ## 5. Identity
 

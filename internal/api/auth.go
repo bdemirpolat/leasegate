@@ -126,7 +126,8 @@ func (h *Handler) Logout(w http.ResponseWriter, r *http.Request) {
 
 // Me returns the logged-in user.
 func (h *Handler) Me(w http.ResponseWriter, r *http.Request) {
-	h.reply(w, r, service.MeOf(currentUser(r)), nil)
+	res, err := h.svc.Profile(r.Context(), currentUser(r))
+	h.reply(w, r, res, err)
 }
 
 // loginFailed sends the browser back to the web app with an error code.

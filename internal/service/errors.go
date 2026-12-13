@@ -84,6 +84,18 @@ var (
 		Code: "own_account", Message: "You cannot do this with your own account. Ask another admin."}
 	errGroupName = &Error{Status: http.StatusBadRequest,
 		Code: "bad_group_name", Message: "A group name can have small letters, digits and \"-\"."}
+	errSensitiveName = &Error{Status: http.StatusBadRequest,
+		Code: "sensitive_name", Message: "Write each entry as database.collection or database.*."}
+	errOwnerOnly = &Error{Status: http.StatusForbidden,
+		Code: "owner_only", Message: "Only the owner of leasegate can do this."}
+	errIsOwner = &Error{Status: http.StatusConflict,
+		Code: "is_owner", Message: "This is the owner of leasegate. Only the owner can hand the role to somebody else."}
+	errOwnerIDP = &Error{Status: http.StatusConflict,
+		Code: "owner_idp", Message: "The owner of leasegate logs in with this identity provider."}
+	errOwnerNotAdmin = &Error{Status: http.StatusBadRequest,
+		Code: "owner_not_admin", Message: "Make this person an admin first."}
+	errTimeZone = &Error{Status: http.StatusBadRequest,
+		Code: "unknown_time_zone", Message: "This time zone does not exist."}
 	errUnknownGroup = &Error{Status: http.StatusBadRequest,
 		Code: "unknown_group", Message: "A group does not exist, or its identity provider is not allowed for this database."}
 	errNoURI = &Error{Status: http.StatusBadRequest,

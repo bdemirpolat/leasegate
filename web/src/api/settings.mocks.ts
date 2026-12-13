@@ -59,6 +59,15 @@ export function systemHandlers() {
   const handlers = [
     http.get('/api/settings/system', () => HttpResponse.json(settings)),
     http.get('/api/settings/results', () => HttpResponse.json({ minutes: 30 })),
+    http.get('/api/me', () =>
+      HttpResponse.json({ is_owner: true, time_zone: 'UTC' }),
+    ),
+    http.get('/api/settings/history', () =>
+      HttpResponse.json({ groups: [], users: [] }),
+    ),
+    http.get('/api/groups', () => HttpResponse.json([])),
+    http.get('/api/group-labels', () => HttpResponse.json({})),
+    http.get('/api/users', () => HttpResponse.json([])),
     http.put('/api/settings/debug', async ({ request }) => {
       const { hours } = (await request.json()) as { hours: number }
       sent.push(hours)

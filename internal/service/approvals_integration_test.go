@@ -3,6 +3,7 @@
 package service
 
 import (
+	"encoding/json"
 	"errors"
 	"testing"
 
@@ -94,4 +95,73 @@ func TestAgentApproval(t *testing.T) {
 	if err := c.approve(agentOf(c.both, "mine", true), own.ID, ""); err == nil {
 		t.Fatal("an agent approved its owner's request")
 	}
+}
+
+// An agent never approves write access, also not for one query, which would
+// then run with no person.
+func TestAgentNeverApprovesWrite(t *testing.T) {
+	c := newCompany(t)
+	ctx := t.Context()
+	p := c.policy
+	p.Name, p.Access = "write", model.AccessWrite
+	p.Steps = []model.PolicyStep{{Approvers: []string{"acme/leads"}, AllowAgents: true}}
+	c.policyID = c.newPolicy(p)
+	c.lead.LoggedInAt = c.now()
+	key, err := c.CreateAgent(ctx, c.lead, CreateAgentInput{Name: "bot", Approves: true})
+	c.want(err, nil)
+	agent, err := c.UserByAgentKey(ctx, key.Token)
+	c.want(err, nil)
+
+	write, err := c.ask(c.dev, model.AccessWrite, 5)
+	c.want(err, nil)
+	c.want(c.approve(agent, write, ""), errNotApprover)
+
+	p.Name, p.Queries = "one write", true
+	one, err := c.CreateRequest(ctx, c.dev, CreateRequestInput{PolicyID: c.newPolicy(p), Reason: "fix",
+		Query: &QueryArgs{Operation: "deleteMany", Database: c.data.Name(), Collection: "coupons", Filter: json.RawMessage(`{}`)}})
+	c.want(err, nil)
+	c.want(c.approve(agent, one.ID, ""), errNotApprover)
+
+	c.want(c.approve(c.lead, write, ""), nil) // a person still can
+}
+
+// A manager can keep collections from agents, and require a person.
+func TestAgentGuards(t *testing.T) {
+	c := newCompany(t)
+	ctx := t.Context()
+	p := c.policy
+	p.Name, p.Steps = "agents", []model.PolicyStep{{Approvers: []string{"acme/leads"}, AllowAgents: true}}
+	c.policyID = c.newPolicy(p)
+	c.lead.LoggedInAt = c.now()
+	key, err := c.CreateAgent(ctx, c.lead, CreateAgentInput{Name: "bot", Approves: true})
+	c.want(err, nil)
+	agent, err := c.UserByAgentKey(ctx, key.Token)
+	c.want(err, nil)
+
+	c.want(c.SaveAgentGuards(ctx, c.dev, "prod", SaveAgentGuardsInput{}), errForbidden)
+	c.want(c.SaveAgentGuards(ctx, agent, "prod", SaveAgentGuardsInput{}), errForbidden)
+	c.want(c.SaveAgentGuards(ctx, c.admin, "prod", SaveAgentGuardsInput{Sensitive: []string{"coupons"}}), errSensitiveName)
+
+	id := c.mustAsk(c.dev)
+	db := c.data.Name()
+	for _, guard := range []SaveAgentGuardsInput{
+		{Sensitive: []string{db + ".coupons"}},
+		{Sensitive: []string{db + ".*"}},
+		{RequirePerson: true},
+	} {
+		c.want(c.SaveAgentGuards(ctx, c.admin, "prod", guard), nil)
+		c.want(c.approve(agent, id, ""), errNotApprover)
+	}
+	// Another collection is not sensitive.
+	c.want(c.SaveAgentGuards(ctx, c.admin, "prod", SaveAgentGuardsInput{Sensitive: []string{db + ".other"}}), nil)
+	c.want(c.approve(agent, id, ""), nil)
+
+	// With two steps, an agent may complete what a person started.
+	p.Name, p.Steps = "two", []model.PolicyStep{p.Steps[0], {Approvers: []string{"acme/dba"}}}
+	p.Steps[0], p.Steps[1] = p.Steps[1], p.Steps[0]
+	c.policyID = c.newPolicy(p)
+	id = c.mustAsk(c.dev)
+	c.want(c.SaveAgentGuards(ctx, c.admin, "prod", SaveAgentGuardsInput{RequirePerson: true}), nil)
+	c.want(c.approve(c.dba, id, ""), nil)
+	c.want(c.approve(agent, id, ""), nil)
 }

@@ -127,7 +127,7 @@ func (s *Service) FinishLogin(ctx context.Context, in FinishLoginInput) (NewSess
 		}
 
 		if makeAdmin {
-			if err := s.finishSetup(ctx); err != nil {
+			if err := s.finishSetup(ctx, user.ID); err != nil {
 				return err
 			}
 			if err := s.audit(ctx, byUser(user, model.ActionSetupCompleted)); err != nil {

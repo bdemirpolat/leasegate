@@ -57,11 +57,18 @@ export function Layout({ me, manages }: Props) {
               <Item to="/settings">Settings</Item>
             </>
           )}
+          {me.can_see_history && (
+            <>
+              <Item to="/activity">Activity</Item>
+              <Item to="/history">History</Item>
+            </>
+          )}
           {manages && <Item to="/audit">Audit log</Item>}
         </nav>
       </header>
       {logout.error && <Alert>{logout.error.message}</Alert>}
-      <Outlet />
+      {/* A new time zone draws the page again. */}
+      <Outlet key={me.time_zone} />
     </>
   )
 }

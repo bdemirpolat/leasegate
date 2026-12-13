@@ -13,6 +13,7 @@ import (
 // UserView is a user as admins see them.
 type UserView struct {
 	Me
+	IsOwner          bool `json:"is_owner"`
 	HasAuthenticator bool `json:"has_authenticator"`
 	// Off and Invited are set only for password accounts.
 	Off     bool `json:"off"`
@@ -33,6 +34,10 @@ func (s *Service) ListUsers(ctx context.Context, actor model.User) ([]UserView, 
 	if err != nil {
 		return nil, err
 	}
+	owner, err := s.owner(ctx)
+	if err != nil {
+		return nil, err
+	}
 	has, err := s.usersWithApp(ctx)
 	if err != nil {
 		return nil, err
@@ -48,7 +53,7 @@ func (s *Service) ListUsers(ctx context.Context, actor model.User) ([]UserView, 
 	views := make([]UserView, len(users))
 	for i, u := range users {
 		a, ok := account[u.ID]
-		views[i] = UserView{Me: MeOf(u), HasAuthenticator: has[u.ID], Off: a.Off, Invited: ok && a.Hash == nil}
+		views[i] = UserView{Me: MeOf(u), IsOwner: u.ID == owner, HasAuthenticator: has[u.ID], Off: a.Off, Invited: ok && a.Hash == nil}
 	}
 	return views, nil
 }
@@ -64,6 +69,9 @@ func (s *Service) SetAdmin(ctx context.Context, actor model.User, id string, in 
 	}
 	user, err := s.userByHex(ctx, id)
 	if err != nil {
+		return err
+	}
+	if err := s.checkNotOwner(ctx, user.ID); err != nil {
 		return err
 	}
 	return s.inTx(ctx, func(ctx context.Context) error {

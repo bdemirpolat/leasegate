@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { setTimeZone } from '../lib/time'
 import { useChange } from './change'
 import { ApiError, api } from './client'
 import type { NewAuthenticator } from './authenticator'
@@ -17,6 +18,12 @@ export type Me = {
   name: string
   is_admin: boolean
   idp_id: string
+  /** In /api/me and the user list: decides who sees the history. */
+  is_owner?: boolean
+  /** Only in the answer of /api/me. */
+  can_see_history?: boolean
+  /** Only in the answer of /api/me: the zone times are shown in. */
+  time_zone?: string
 }
 
 export const authKeys = {
@@ -29,7 +36,9 @@ export function useMe() {
     queryKey: authKeys.me,
     queryFn: async () => {
       try {
-        return await api.get<Me>('/api/me')
+        const me = await api.get<Me>('/api/me')
+        setTimeZone(me.time_zone ?? 'UTC')
+        return me
       } catch (err) {
         if (err instanceof ApiError && err.status === 401) return null
         throw err

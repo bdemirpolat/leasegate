@@ -151,3 +151,9 @@ export function useTestOTel() {
     api.post('/api/settings/otel/test', input),
   )
 }
+
+export function useSaveTimeZone() {
+  return useChange((time_zone: string) =>
+    api.put('/api/settings/time-zone', { time_zone }),
+  )
+}

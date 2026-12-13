@@ -158,7 +158,7 @@ func (s *Service) PreparePasswordLogin(ctx context.Context, on bool, adminEmail,
 		if err != nil {
 			return err
 		}
-		if err := s.finishSetup(ctx); err != nil {
+		if err := s.finishSetup(ctx, user.ID); err != nil {
 			return err
 		}
 		return s.audit(ctx, byUser(user, model.ActionSetupCompleted))
@@ -392,6 +392,17 @@ func (s *Service) ResetLogin(ctx context.Context, actor model.User, id string) (
 	if err != nil {
 		return Invite{}, err
 	}
+	// A new link gives the account to whoever opens it: only the owner may make
+	// one for somebody who sees the history.
+	target, err := s.viewer(ctx, user)
+	if err != nil {
+		return Invite{}, err
+	}
+	if target.history {
+		if err := s.checkOwner(ctx, actor); err != nil {
+			return Invite{}, err
+		}
+	}
 	return s.resetLogin(ctx, user, byUser(actor, model.ActionLoginReset))
 }
 
@@ -442,6 +453,9 @@ func (s *Service) resetLogin(ctx context.Context, user model.User, event model.A
 func (s *Service) SetUserEnabled(ctx context.Context, actor model.User, id string, in SetUserEnabledInput) error {
 	user, err := s.otherAccount(ctx, actor, id)
 	if err != nil {
+		return err
+	}
+	if err := s.checkNotOwner(ctx, user.ID); err != nil {
 		return err
 	}
 	err = s.inTx(ctx, func(ctx context.Context) error {

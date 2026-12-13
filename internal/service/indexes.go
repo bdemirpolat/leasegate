@@ -22,12 +22,15 @@ var indexes = map[string][]mongo.IndexModel{
 		{Keys: bson.D{{Key: "request_id", Value: 1}, {Key: "_id", Value: -1}}},
 		{Keys: bson.D{{Key: "status", Value: 1}, {Key: "_id", Value: -1}}},
 		{Keys: bson.D{{Key: "agent_id", Value: 1}, {Key: "time", Value: 1}}},
+		{Keys: bson.D{{Key: "cluster_id", Value: 1}, {Key: "_id", Value: -1}}},
+		{Keys: bson.D{{Key: "time", Value: 1}}},
 	},
 	model.PasswordCollection: {
 		{Keys: bson.D{{Key: "invite_hash", Value: 1}}, Options: options.Index().SetSparse(true)},
 	},
 	model.AuditEventCollection: {
 		{Keys: bson.D{{Key: "cluster_id", Value: 1}, {Key: "_id", Value: -1}}},
+		{Keys: bson.D{{Key: "action", Value: 1}, {Key: "time", Value: -1}}},
 	},
 	model.GroupCollection: {
 		{Keys: bson.D{{Key: "members", Value: 1}}},
@@ -46,8 +49,10 @@ var indexes = map[string][]mongo.IndexModel{
 			Options: options.Index().SetUnique(true).SetPartialFilterExpression(bson.D{{Key: "idempotency_key", Value: bson.D{{Key: "$type", Value: "string"}}}})},
 		{Keys: bson.D{{Key: "waiting_for", Value: 1}, {Key: "_id", Value: -1}}},
 		{Keys: bson.D{{Key: "cluster_id", Value: 1}, {Key: "_id", Value: -1}}},
+		{Keys: bson.D{{Key: "created_at", Value: 1}}},
 	},
 	model.GrantCollection: {
+		{Keys: bson.D{{Key: "expires_at", Value: 1}}},
 		{Keys: bson.D{{Key: "removed_at", Value: 1}, {Key: "expires_at", Value: 1}}},
 		{Keys: bson.D{{Key: "request_id", Value: 1}}},
 	},
@@ -69,6 +74,23 @@ func (s *Service) ensureIndexes(ctx context.Context) error {
 		if _, err := s.db.Collection(collection).Indexes().CreateMany(ctx, models); err != nil {
 			return fmt.Errorf("create indexes on %s: %w", collection, err)
 		}
+	}
+	return nil
+}
+
+// addQueryClusters gives queries of an older version the cluster of their
+// request: the history filters on it.
+func (s *Service) addQueryClusters(ctx context.Context) error {
+	_, err := s.db.Collection(model.QueryCollection).Aggregate(ctx, mongo.Pipeline{
+		{{Key: "$match", Value: bson.D{{Key: "cluster_id", Value: nil}}}},
+		{{Key: "$lookup", Value: bson.D{{Key: "from", Value: model.RequestCollection},
+			{Key: "localField", Value: "request_id"}, {Key: "foreignField", Value: "_id"}, {Key: "as", Value: "request"}}}},
+		{{Key: "$unwind", Value: "$request"}},
+		{{Key: "$project", Value: bson.D{{Key: "cluster_id", Value: "$request.cluster_id"}}}},
+		{{Key: "$merge", Value: bson.D{{Key: "into", Value: model.QueryCollection}, {Key: "whenNotMatched", Value: "discard"}}}},
+	})
+	if err != nil {
+		return fmt.Errorf("add clusters to old queries: %w", err)
 	}
 	return nil
 }

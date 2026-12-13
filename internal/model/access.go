@@ -44,6 +44,10 @@ type Cluster struct {
 	WriteURI    []byte `bson:"write_uri,omitempty" json:"-"` // sealed
 	// Private are the fields agents never read.
 	Private []PrivateFields `bson:"private,omitempty"`
+	// Sensitive are "db.collection" or "db.*" that agents never approve.
+	Sensitive []string `bson:"sensitive,omitempty"`
+	// RequirePerson: agents alone cannot complete an approval.
+	RequirePerson bool `bson:"require_person,omitempty"`
 }
 
 // PrivateFields are the fields of one collection that agents never read.
@@ -338,6 +342,7 @@ type ExactQuery struct {
 type Query struct {
 	ID         bson.ObjectID `bson:"_id" json:"id"`
 	RequestID  bson.ObjectID `bson:"request_id" json:"-"`
+	ClusterID  string        `bson:"cluster_id" json:"-"` // of the request, for the history
 	Time       time.Time     `bson:"time" json:"time"`
 	Operation  string        `bson:"operation" json:"operation"`
 	Database   string        `bson:"database" json:"database"`
@@ -364,6 +369,34 @@ type QueryResult struct {
 	RequestID bson.ObjectID `bson:"_id"`
 	Data      []byte        `bson:"data" json:"-"`
 	ExpiresAt time.Time     `bson:"expires_at"` // the TTL index deletes it then
+}
+
+// TimeZoneID is the settings document of TimeZone.
+const TimeZoneID = "time_zone"
+
+// TimeZone is the zone the web app shows times in, for everybody.
+type TimeZone struct {
+	ID   string `bson:"_id"`
+	Name string `bson:"name"` // IANA name, like "Europe/Istanbul"
+}
+
+// OwnerID is the settings document of Owner.
+const OwnerID = "owner"
+
+// Owner is the one person who decides who sees the history.
+type Owner struct {
+	ID     string        `bson:"_id"`
+	UserID bson.ObjectID `bson:"user_id"`
+}
+
+// HistoryViewersID is the settings document of HistoryViewers.
+const HistoryViewersID = "history_viewers"
+
+// HistoryViewers are who may see the whole history, besides admins.
+type HistoryViewers struct {
+	ID     string   `bson:"_id" json:"-"`
+	Groups []string `bson:"groups" json:"groups"` // group ids
+	Users  []string `bson:"users" json:"users"`   // user ids
 }
 
 // ResultsID is the settings document that says how long results are kept.

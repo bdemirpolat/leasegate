@@ -64,6 +64,15 @@ type Cluster struct {
 	CanWrite    bool     `json:"can_write"`    // false: queries only and no write user
 	// PrivateFields are the fields agents never read.
 	PrivateFields []model.PrivateFields `json:"private_fields"`
+	// Sensitive and RequirePerson limit what agents may approve.
+	Sensitive     []string `json:"sensitive"`
+	RequirePerson bool     `json:"require_person"`
+}
+
+// SaveAgentGuardsInput is the body of PUT /api/clusters/{id}/agent-guards.
+type SaveAgentGuardsInput struct {
+	Sensitive     []string `json:"sensitive" validate:"max=200,dive,required,max=200"`
+	RequirePerson bool     `json:"require_person"`
 }
 
 // SavePrivateFieldsInput is the body of PUT /api/clusters/{id}/private-fields.
@@ -81,7 +90,8 @@ func (s *Service) ListClusters(ctx context.Context, actor model.User) ([]Cluster
 	for i, c := range managed {
 		list[i] = Cluster{ID: c.ID, Name: c.Name, AllowedIDPs: c.AllowedIDPs, Managers: c.Managers, NoTLS: c.NoTLS,
 			Kind: c.Kind, QueriesOnly: c.Limited(), CanWrite: !c.Limited() || c.WriteURI != nil,
-			PrivateFields: append([]model.PrivateFields{}, c.Private...)}
+			PrivateFields: append([]model.PrivateFields{}, c.Private...),
+			Sensitive:     append([]string{}, c.Sensitive...), RequirePerson: c.RequirePerson}
 	}
 	return list, nil
 }
@@ -127,7 +137,7 @@ func (s *Service) UpdateCluster(ctx context.Context, actor model.User, id string
 		if err != nil {
 			return err
 		}
-		doc.Private = now.Private
+		doc.Private, doc.Sensitive, doc.RequirePerson = now.Private, now.Sensitive, now.RequirePerson
 		if _, err := s.db.Collection(model.ClusterCollection).ReplaceOne(ctx, bson.D{{Key: "_id", Value: id}}, doc); err != nil {
 			return err
 		}
@@ -143,15 +153,8 @@ func (s *Service) UpdateCluster(ctx context.Context, actor model.User, id string
 // SavePrivateFields replaces the private fields of a cluster. Temporary users
 // of agents on those databases are removed.
 func (s *Service) SavePrivateFields(ctx context.Context, actor model.User, id string, in SavePrivateFieldsInput) error {
-	v, err := s.viewer(ctx, actor)
-	if err != nil {
+	if err := s.checkManages(ctx, actor, id); err != nil {
 		return err
-	}
-	if !v.manages(id) {
-		return errForbidden
-	}
-	if _, ok := v.clusters[id]; !ok {
-		return errNotFound
 	}
 	private, names, err := cleanPrivateFields(in.PrivateFields)
 	if err != nil {
@@ -168,6 +171,42 @@ func (s *Service) SavePrivateFields(ctx context.Context, actor model.User, id st
 	})
 	s.wakeRevoker()
 	return err
+}
+
+// checkManages refuses everybody but admins and managers of the cluster.
+func (s *Service) checkManages(ctx context.Context, actor model.User, id string) error {
+	v, err := s.viewer(ctx, actor)
+	if err != nil {
+		return err
+	}
+	if !v.manages(id) {
+		return errForbidden
+	}
+	if _, ok := v.clusters[id]; !ok {
+		return errNotFound
+	}
+	return nil
+}
+
+// SaveAgentGuards changes what agents may approve on a cluster, from now on.
+func (s *Service) SaveAgentGuards(ctx context.Context, actor model.User, id string, in SaveAgentGuardsInput) error {
+	if err := s.checkManages(ctx, actor, id); err != nil {
+		return err
+	}
+	sensitive := slices.Compact(slices.Sorted(slices.Values(in.Sensitive)))
+	if slices.ContainsFunc(sensitive, func(r string) bool { return !validResource(r) || strings.HasPrefix(r, ".") }) {
+		return errSensitiveName
+	}
+	event := byUser(actor, model.ActionAgentGuardsSaved)
+	event.Target, event.ClusterID = id, id
+	event.Details = fmt.Sprintf("person required: %t, sensitive: %s", in.RequirePerson, strings.Join(sensitive, ", "))
+	return s.inTx(ctx, func(ctx context.Context) error {
+		if _, err := s.db.Collection(model.ClusterCollection).UpdateOne(ctx, bson.D{{Key: "_id", Value: id}},
+			bson.D{{Key: "$set", Value: bson.D{{Key: "sensitive", Value: sensitive}, {Key: "require_person", Value: in.RequirePerson}}}}); err != nil {
+			return fmt.Errorf("save agent guards of %s: %w", id, err)
+		}
+		return s.audit(ctx, event)
+	})
 }
 
 // cleanPrivateFields checks the names and drops a field that another one

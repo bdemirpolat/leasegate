@@ -1,6 +1,5 @@
 import { useState } from 'react'
 import {
-  personName,
   useApproveQuery,
   useQueries,
   useRejectQuery,
@@ -17,6 +16,7 @@ import { Panel } from '../../components/Page'
 import { TimeAgo } from '../../components/Time'
 import { plural } from '../../lib/plural'
 import styles from './Queries.module.css'
+import { queryOutcome } from './queryOutcome'
 import { QueryText } from './QueryText'
 
 /** What ran through leasegate, and the writes of an agent that wait. */
@@ -42,7 +42,7 @@ export function Queries({ request: r }: { request: AccessRequest }) {
                     {q.operation} on {q.database}.{q.collection}
                   </strong>
                   <Muted>
-                    {outcome(q)} · <TimeAgo iso={q.time} />
+                    {queryOutcome(q)} · <TimeAgo iso={q.time} />
                   </Muted>
                 </div>
                 {!r.query && <QueryText text={q.text} />}
@@ -131,21 +131,4 @@ function ApproveQueryDialog({
       )}
     </ConfirmDialog>
   )
-}
-
-function outcome(q: Query): string {
-  const by = q.decided_by ? ` by ${personName(q.decided_by)}` : ''
-  switch (q.status) {
-    case 'pending':
-      return `Waits for approval, ${plural(q.matched, 'document')} matched`
-    case 'running':
-      return `Started${by}. If it stays like this, check the database.`
-    case 'rejected':
-      return `Rejected${by}`
-    case 'failed':
-      // Of one query only the requester gets the reason, with the result.
-      return q.error ? `Failed: ${q.error}` : 'Failed'
-    case 'done':
-      return `Done${by ? `, approved${by}` : ''}: ${plural(q.documents, 'document')}`
-  }
 }

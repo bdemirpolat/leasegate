@@ -93,7 +93,7 @@ func (s *Service) RunQuery(ctx context.Context, actor model.User, in RunQueryInp
 	if req, err = s.openWindow(ctx, actor, req); err != nil {
 		return QueryResult{}, err
 	}
-	saved := model.Query{ID: bson.NewObjectID(), RequestID: req.ID, Time: s.now(), Operation: in.Operation,
+	saved := model.Query{ID: bson.NewObjectID(), RequestID: req.ID, ClusterID: req.ClusterID, Time: s.now(), Operation: in.Operation,
 		Database: in.Database, Collection: in.Collection, Text: text, Status: model.QueryDone,
 		AgentID: req.Requester.AgentID, Read: 1} // every query costs one
 	// A query of a person was approved as written, it has no read limit.
@@ -177,9 +177,12 @@ func (s *Service) ListQueries(ctx context.Context, actor model.User, requestID s
 	}
 	list, err := find[model.Query](ctx, s.db.Collection(model.QueryCollection), bson.D{{Key: "request_id", Value: req.ID}},
 		options.Find().SetSort(bson.D{{Key: "_id", Value: -1}}).SetLimit(queryPage))
-	if !v.is(req.Requester) {
-		for i := range list {
+	for i := range list {
+		if !v.is(req.Requester) {
 			list[i].Error = ""
+		}
+		if !v.readsQueries(req) {
+			list[i].Text = ""
 		}
 	}
 	return list, err

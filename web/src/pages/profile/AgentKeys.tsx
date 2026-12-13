@@ -114,8 +114,9 @@ export function AgentKeys() {
         />
         {approves && (
           <Muted>
-            Only where a policy step allows agents. An agent can be tricked by
-            text it reads, so give this to an agent that does nothing else.
+            Only read access, and only where a policy step allows agents. An
+            agent can be tricked by text it reads, so give this to an agent that
+            does nothing else.
           </Muted>
         )}
         {create.error && <Alert>{create.error.message}</Alert>}

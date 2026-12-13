@@ -46,6 +46,8 @@
   --color-info-bg: #eef6ff;
   --color-info-border: #54aeff66;
   --color-overlay: rgb(15 18 20 / 50%);
+  --color-chart-read: #2a78d6;
+  --color-chart-write: #eb6834;
   --shadow-card: 0 1px 3px rgb(31 35 40 / 12%);
 }
 
@@ -67,6 +69,8 @@
     --color-info-bg: #111d2e;
     --color-info-border: #388bfd66;
     --color-overlay: rgb(0 0 0 / 65%);
+    --color-chart-read: #3987e5;
+    --color-chart-write: #d95926;
     --shadow-card: 0 1px 3px rgb(0 0 0 / 40%);
   }
 }

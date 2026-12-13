@@ -17,6 +17,10 @@ export type Cluster = {
   can_write: boolean
   /** Fields that agents never read. */
   private_fields: PrivateFields[]
+  /** "database.collection" or "database.*" that agents never approve. */
+  sensitive: string[]
+  /** Agents alone cannot complete an approval. */
+  require_person: boolean
 }
 
 /** The private fields of one "database.collection". */
@@ -25,7 +29,7 @@ export type PrivateFields = { collection: string; fields: string[] }
 /** An empty uri keeps the stored one. */
 export type SaveClusterInput = Omit<
   Cluster,
-  'no_tls' | 'can_write' | 'private_fields'
+  'no_tls' | 'can_write' | 'private_fields' | 'sensitive' | 'require_person'
 > & {
   uri: string
   /** Queries only, optional: the user that can write. */
@@ -61,5 +65,11 @@ export function useSaveCluster(adding: boolean) {
 export function useSavePrivateFields(id: string) {
   return useChange((private_fields: PrivateFields[]) =>
     api.put(`/api/clusters/${id}/private-fields`, { private_fields }),
+  )
+}
+
+export function useSaveAgentGuards(id: string) {
+  return useChange((guards: Pick<Cluster, 'sensitive' | 'require_person'>) =>
+    api.put(`/api/clusters/${id}/agent-guards`, guards),
   )
 }

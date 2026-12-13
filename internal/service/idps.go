@@ -180,6 +180,19 @@ func (s *Service) SetIDPEnabled(ctx context.Context, actor model.User, id string
 	if !*in.Enabled && id == actor.IDPID {
 		return errOwnIDP
 	}
+	if !*in.Enabled {
+		owner, err := s.owner(ctx)
+		if err != nil {
+			return err
+		}
+		user, err := s.user(ctx, owner)
+		if err != nil && !errors.Is(err, errNotFound) {
+			return err
+		}
+		if err == nil && user.IDPID == id {
+			return errOwnerIDP
+		}
+	}
 	err := s.inTx(ctx, func(ctx context.Context) error {
 		if *in.Enabled {
 			return s.changeIDP(ctx, byUser(actor, ""), id, model.ActionIDPEnabled, bson.D{{Key: "enabled", Value: true}})

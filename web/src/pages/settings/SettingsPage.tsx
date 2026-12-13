@@ -3,10 +3,12 @@ import { Loaded } from '../../components/Loaded'
 import { Page } from '../../components/Page'
 import { AboutSection } from './AboutSection'
 import { EmailSection } from './EmailSection'
+import { HistorySection } from './HistorySection'
 import { LogsSection } from './LogsSection'
 import { MonitoringSection } from './MonitoringSection'
 import { OTelSection } from './OTelSection'
 import { ResultsSection } from './ResultsSection'
+import { TimeZoneSection } from './TimeZoneSection'
 
 /** What admins manage, except the things that have their own pages. */
 export function SettingsPage({ address }: { address: string }) {
@@ -14,7 +16,9 @@ export function SettingsPage({ address }: { address: string }) {
   return (
     <Page title="Settings" narrow>
       <EmailSection address={address} />
+      <TimeZoneSection />
       <ResultsSection />
+      <HistorySection />
       <MonitoringSection />
       <OTelSection />
       <Loaded query={system}>

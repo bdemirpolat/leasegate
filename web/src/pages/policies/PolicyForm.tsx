@@ -287,7 +287,7 @@ export function PolicyForm({ policy, clusters, onClose }: Props) {
                   onChange={(require_code) => changeStep(i, { require_code })}
                 />
                 <Checkbox
-                  label="Let the approvers’ agents approve (no code then)"
+                  label="Let the approvers’ agents approve reads (no code then)"
                   checked={step.allow_agents}
                   disabled={step.require_code}
                   onChange={(allow_agents) => changeStep(i, { allow_agents })}

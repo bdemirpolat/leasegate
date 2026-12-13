@@ -1,5 +1,6 @@
 import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { http, HttpResponse } from 'msw'
 import { expect, test } from 'vitest'
 import {
   emailHandlers,
@@ -84,4 +85,39 @@ test('an admin turns the monitoring page on and gets the password once', async (
   expect(password).toHaveProperty('value', 'MONITORPASSWORD')
   screen.getByText(/User name: admin/)
   expect(sent).toEqual([{ page_on: true, metrics_on: false }])
+})
+
+test('the owner lets a group and a person see the history', async () => {
+  const user = userEvent.setup()
+  const sent: unknown[] = []
+  server.use(
+    http.put('/api/settings/history', async ({ request }) => {
+      sent.push(await request.json())
+      return new HttpResponse(null, { status: 204 })
+    }),
+    // A saved group that no longer exists is not sent again.
+    http.get('/api/settings/history', () =>
+      HttpResponse.json({ groups: ['acme/gone'], users: [] }),
+    ),
+    http.get('/api/groups', () =>
+      HttpResponse.json([
+        { id: 'acme/dba', name: 'dba', idp_id: 'acme', members: [] },
+      ]),
+    ),
+    http.get('/api/users', () =>
+      HttpResponse.json([
+        { id: 'u1', email: 'ada@x.com', idp_id: 'acme', is_admin: false },
+      ]),
+    ),
+    ...systemHandlers().handlers,
+    ...emailHandlers().handlers,
+    ...monitoringHandlers().handlers,
+  )
+  renderWithQuery(<SettingsPage address="admin@example.com" />)
+
+  await user.click(await screen.findByLabelText('acme/dba'))
+  await user.click(screen.getByLabelText('ada@x.com (acme)'))
+  await user.click(screen.getByRole('button', { name: 'Save history access' }))
+  await screen.findByText('Saved.')
+  expect(sent).toEqual([{ groups: ['acme/dba'], users: ['u1'] }])
 })

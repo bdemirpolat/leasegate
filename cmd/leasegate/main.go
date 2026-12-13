@@ -15,6 +15,7 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	_ "time/tzdata" // the time zone setting also works on a system without zones
 
 	"go.opentelemetry.io/otel"
 
@@ -90,6 +91,13 @@ func run(log *slog.Logger, level *service.LogLevel, tel *telemetry.Telemetry) er
 			"works once and ends in 72 hours.", "link", invite.Link)
 		return nil
 	}
+	if email, ok := strings.CutPrefix(command, "set-owner "); ok {
+		if err := svc.ResetOwner(ctx, email); err != nil {
+			return err
+		}
+		log.Warn("the owner was changed: they now decide who sees the history")
+		return nil
+	}
 	switch command {
 	case "":
 		return serve(ctx, cfg, box, svc, log)
@@ -104,7 +112,7 @@ func run(log *slog.Logger, level *service.LogLevel, tel *telemetry.Telemetry) er
 			"It can only change the client ID and secret of an identity provider.", "repair_token", token)
 		return nil
 	default:
-		return fmt.Errorf("unknown command %q; known: change-key, health, repair-idp, reset-login EMAIL, or no command to run the server", command)
+		return fmt.Errorf("unknown command %q; known: change-key, health, repair-idp, reset-login EMAIL, set-owner EMAIL, or no command to run the server", command)
 	}
 }
 

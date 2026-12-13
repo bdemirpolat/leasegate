@@ -93,6 +93,11 @@ func (v viewer) view(r model.Request) Request {
 		CanRevoke:      r.Status == model.StatusActive && (own || v.manages(r.ClusterID)),
 		CanDecide:      r.Mode == model.AgentQuery && r.Status == model.StatusActive && v.mayDecide(r),
 	}
+	if r.Query != nil && !v.readsQueries(r) {
+		hidden := *r.Query
+		hidden.Text = ""
+		out.Query = &hidden
+	}
 	if v.is(r.Requester) {
 		out.ResultUntil = r.ResultUntil
 	}

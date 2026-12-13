@@ -1,0 +1,8 @@
+/* Keeps the name readable on a narrow screen: the buttons wrap instead. */
+.name {
+  min-width: 18ch;
+}
+
+.buttons {
+  --buttons-wrap: wrap;
+}

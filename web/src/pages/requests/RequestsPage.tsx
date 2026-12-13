@@ -1,19 +1,11 @@
 import { Link, useSearchParams } from 'react-router'
-import { accessLabels } from '../../api/policies'
-import {
-  personName,
-  useRequests,
-  type AccessRequest,
-  type RequestView,
-} from '../../api/requests'
+import { useRequests, type RequestView } from '../../api/requests'
 import { Button } from '../../components/Button'
 import { Loaded } from '../../components/Loaded'
-import { Muted } from '../../components/Muted'
 import { Page } from '../../components/Page'
 import { Table } from '../../components/Table'
-import { Countdown, TimeAgo } from '../../components/Time'
 import styles from './RequestsPage.module.css'
-import { StatusBadge } from './StatusBadge'
+import { RequestRow } from './RequestRow'
 
 const empty: Record<RequestView, string> = {
   mine: 'You have no requests yet.',
@@ -53,46 +45,11 @@ export function RequestsPage({ manages }: { manages: boolean }) {
         {(requests) => (
           <Table columns={['Request', 'Requested by', 'Status', 'Asked', '']}>
             {requests.map((r) => (
-              <Row key={r.id} request={r} />
+              <RequestRow key={r.id} request={r} />
             ))}
           </Table>
         )}
       </Loaded>
     </Page>
-  )
-}
-
-function Row({ request: r }: { request: AccessRequest }) {
-  return (
-    <tr>
-      <td>
-        <strong>{r.cluster_name}</strong>
-        <Muted>
-          {r.query ? `One ${r.query.operation}` : accessLabels[r.access]} ·{' '}
-          {r.resources.join(', ')}
-          {!r.query && ` · ${r.minutes} min`}
-        </Muted>
-      </td>
-      <td>{personName(r.requester)}</td>
-      <td>
-        <StatusBadge status={r.status} />
-        {r.status === 'active' && r.expires_at && (
-          <Muted>
-            <Countdown iso={r.expires_at} /> left
-          </Muted>
-        )}
-      </td>
-      <td>
-        <TimeAgo iso={r.created_at} />
-      </td>
-      <td className={styles.open}>
-        <Link
-          to={`/requests/${r.id}`}
-          aria-label={`Open request for ${r.cluster_name} by ${personName(r.requester)}`}
-        >
-          Open
-        </Link>
-      </td>
-    </tr>
   )
 }

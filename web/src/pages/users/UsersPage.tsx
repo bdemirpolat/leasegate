@@ -71,7 +71,7 @@ function Row({ user, own }: { user: User; own: boolean }) {
     <tr>
       <td>
         <strong>{user.name || user.email}</strong>
-        {user.is_admin && <Badge>Admin</Badge>}
+        {user.is_admin && <Badge>{user.is_owner ? 'Owner' : 'Admin'}</Badge>}
         {user.off && <Badge muted>Off</Badge>}
         {user.invited && !user.off && <Badge muted>Invited</Badge>}
         <Muted>{user.email}</Muted>
@@ -81,6 +81,8 @@ function Row({ user, own }: { user: User; own: boolean }) {
       <td>
         {own ? (
           <Muted>This is you.</Muted>
+        ) : user.is_owner ? (
+          <Muted>Only the owner can change this.</Muted>
         ) : (
           <FormButtons>
             <Button
