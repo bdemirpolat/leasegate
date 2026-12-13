@@ -67,7 +67,7 @@ a {
 
 .hero {
   text-align: center;
-  padding-block: 3rem;
+  padding-block: 1.5rem 3rem;
 }
 
 h1 {
@@ -82,6 +82,21 @@ h1 {
   margin: 0 auto 1.5rem;
   color: var(--muted);
   font-size: 1.125rem;
+}
+
+/* The frame keeps the picture's shape; 7rem is for the text and buttons under it. */
+.story {
+  container-type: inline-size;
+  /* Small enough to be seen whole, without scrolling. */
+  width: clamp(min(100%, 36rem), calc((100vh - 24rem) * 1.94), 100%);
+  margin: 0 auto 1.5rem;
+}
+
+.story iframe {
+  display: block;
+  width: 100%;
+  height: calc(51.6cqw + 7rem);
+  border: 0;
 }
 
 .badge {

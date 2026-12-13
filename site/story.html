@@ -1,0 +1,455 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>leasegate - the story in 90 seconds</title>
+<style>
+  /* Colors from web/src/styles/tokens.css (light). */
+  :root {
+    --bg: #f6f8fa; --surface: #fff; --border: #d0d7de; --text: #1b1f23;
+    --muted: #57606a; --brand: #13623f; --danger: #a40e26; --danger-bg: #ffebe9;
+    --info: #0969da; --info-bg: #eef6ff;
+    --mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  }
+  :root { color-scheme: light dark; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; display: flex; flex-direction: column; align-items: center; background: transparent;
+    color: CanvasText; font: 16px/1.45 ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  }
+  #frame { position: relative; overflow: hidden; border-radius: 10px; box-shadow: 0 0 0 1px #8885 inset; }
+  #stage {
+    position: absolute; top: 0; left: 0; width: 1280px; height: 660px;
+    transform-origin: 0 0; overflow: hidden; background: var(--bg); color: var(--text);
+  }
+  #stage div, #stage svg { position: absolute; }
+  #stage .flow, #stage .flow div { position: static; }
+  .floor { left: 0; top: 600px; width: 1280px; height: 60px; background: #e9edf1; border-top: 1px solid var(--border); }
+  .person { width: 140px; top: 372px; text-align: center; }
+  .person svg { position: static !important; display: block; margin: 0 auto; }
+  .person b { display: block; font-size: 17px; line-height: 1.2; margin-top: 4px; }
+  .person small { display: block; color: var(--muted); font-size: 13px; }
+  .bubble {
+    top: 250px; width: 300px; padding: 12px 16px; background: var(--surface);
+    border: 2px solid var(--text); border-radius: 18px; font-size: 18px; font-weight: 600; text-align: center;
+  }
+  .bubble::after {
+    content: ''; position: absolute; left: 50%; bottom: -10px; width: 16px; height: 16px;
+    background: var(--surface); border: solid var(--text); border-width: 0 2px 2px 0; transform: translateX(-50%) rotate(45deg);
+  }
+
+  /* Database */
+  #db { left: 1000px; top: 218px; width: 244px; height: 382px; background: var(--surface); border: 2px solid var(--text); border-radius: 122px / 30px; }
+  #db .lid { left: -2px; top: -2px; width: 244px; height: 60px; border: 2px solid var(--text); border-radius: 50%; background: #dfe6ec; }
+  #db .title { left: 0; width: 100%; top: 66px; text-align: center; font-weight: 700; }
+  .coll { left: 20px; width: 200px; height: 48px; padding: 11px 14px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); font: 17px var(--mono); }
+  .coll .mark { right: 12px; top: 13px; }
+  .coll .hi, .coll .no { inset: -1px; border-radius: 6px; border: 2px solid var(--brand); background: rgb(19 98 63 / 10%); }
+  .coll .no { border-color: var(--danger); background: rgb(164 14 38 / 10%); }
+
+  /* Gate */
+  #gate { left: 776px; top: 196px; width: 150px; height: 404px; }
+  #gate .arch { left: 0; top: 0; width: 150px; height: 404px; border: 16px solid var(--brand); border-bottom: 0; border-radius: 75px 75px 0 0; }
+  #gate .sign { left: -16px; top: 62px; width: 182px; padding: 6px 0; text-align: center; background: var(--brand); color: #fff; font-weight: 700; font-size: 24px; border-radius: 6px; }
+  #gate .bars { left: 16px; top: 120px; width: 118px; height: 284px; background: repeating-linear-gradient(90deg, transparent 0 17px, var(--brand) 17px 23px); }
+
+  /* leasegate UI */
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 10px 30px rgb(31 35 40 / 18%); font-size: 15px; overflow: hidden; }
+  .card header { display: flex; justify-content: space-between; align-items: center; padding: 8px 18px; border-bottom: 1px solid var(--border); }
+  .brand { color: var(--brand); font-weight: 700; font-size: 17px; }
+  .card header span { color: var(--muted); font-size: 13px; font-weight: 600; }
+  .card main { display: block; padding: 12px 18px 16px; }
+  .card h2 { margin: 0 0 8px; font-size: 19px; }
+  .field { margin: 0 0 8px; }
+  .label { font-weight: 600; font-size: 13px; }
+  .input { border: 1px solid var(--border); border-radius: 6px; padding: 5px 10px; min-height: 33px; white-space: nowrap; }
+  .mono { font-family: var(--mono); font-size: 14px; }
+  .note { border: 1px solid #54aeff66; background: var(--info-bg); border-radius: 6px; padding: 7px 10px; margin-bottom: 10px; font-size: 14px; }
+  .btn { display: inline-block; padding: 6px 16px; border: 1px solid var(--border); border-radius: 6px; font-weight: 600; font-size: 14px; background: var(--surface); }
+  .btn.primary { background: var(--brand); border-color: var(--brand); color: #fff; }
+  .btn.danger { border-color: var(--danger); color: var(--danger); }
+  .badge { display: inline-block; padding: 0 8px; border: 1px solid currentcolor; border-radius: 6px; color: var(--brand); font-size: 12px; font-weight: 600; white-space: nowrap; }
+  .badge.muted { color: var(--muted); }
+  .small { color: var(--muted); font-size: 13px; }
+  .step { display: flex; align-items: center; gap: 10px; margin: 6px 0; min-height: 26px; }
+  .step .num { display: inline-block; width: 24px; height: 24px; border-radius: 50%; background: var(--bg); border: 1px solid var(--border); text-align: center; font-size: 13px; line-height: 22px; font-weight: 700; }
+  .stack { display: inline-grid; }
+  .stack > * { grid-area: 1 / 1; }
+  .row { display: flex; gap: 10px; align-items: center; }
+  pre { margin: 0 0 8px; padding: 8px 12px; background: var(--bg); border: 1px solid var(--border); border-radius: 6px; font: 13px/1.45 var(--mono); }
+
+  .tag { padding: 6px 12px; border-radius: 20px; background: var(--surface); border: 2px solid var(--brand); color: var(--brand); font-weight: 700; font-size: 15px; white-space: nowrap; }
+  .tag.red { border-color: var(--danger); color: var(--danger); background: var(--danger-bg); }
+  #wires { left: 0; top: 0; pointer-events: none; }
+  #clock { left: 500px; top: 110px; width: 200px; height: 200px; }
+  #clock b { position: absolute; left: 0; top: 76px; width: 200px; text-align: center; font: 700 36px var(--mono); }
+  #title { left: 0; width: 1280px; top: 60px; text-align: center; }
+  #title h1 { margin: 0; font-size: 62px; color: var(--brand); }
+  #title p { margin: 0; font-size: 24px; color: var(--muted); }
+  #end { inset: 0; background: var(--surface); text-align: center; padding-top: 70px; }
+  #end h1 { margin: 0 0 6px; font-size: 76px; color: var(--brand); }
+  #end p { margin: 6px 0; font-size: 26px; }
+  #end .small { font-size: 17px; }
+  #caption { display: flex; align-items: center; justify-content: center; height: 3.4em; margin: 0; padding: 0 8px; text-align: center; font-size: clamp(14px, 2.1vw, 22px); line-height: 1.35; font-weight: 600; }
+  nav { display: flex; gap: 10px; align-items: center; width: 100%; padding: 2px; }
+  nav button { background: transparent; color: inherit; border: 1px solid #8887; border-radius: 6px; padding: 5px 14px; min-width: 6.5em; font: inherit; cursor: pointer; }
+  nav button:focus-visible, nav input:focus-visible { outline: 2px solid #2f9e66; }
+  nav input { flex: 1; min-width: 0; accent-color: #2f9e66; }
+  nav output { font: 14px ui-monospace, Menlo, monospace; min-width: 8ch; }
+</style>
+</head>
+<body>
+<div id="frame">
+<div id="stage" role="img" aria-label="Animated story: how John gets short, limited access to a MongoDB database with leasegate">
+  <div class="floor"></div>
+
+  <svg id="wires" width="1280" height="720" viewBox="0 0 1280 720" fill="none" stroke-linecap="round" stroke-width="10">
+    <path id="keyline" d="M200 500 H1000" stroke="#a40e26" pathLength="1"/>
+    <path id="beam" d="M845 500 H930 C970 500 960 362 1020 362" stroke="#13623f" pathLength="1"/>
+    <path id="wire1" d="M195 520 H930 C975 520 955 362 1020 362" stroke="#13623f" pathLength="1"/>
+    <path id="wire2" d="M195 540 H940 C990 540 960 422 1020 422" stroke="#13623f" pathLength="1"/>
+  </svg>
+
+  <div id="db">
+    <div class="lid"></div>
+    <div class="title">MongoDB · shop</div>
+    <div class="coll" style="top:120px">orders<div class="hi"></div><div class="no"></div></div>
+    <div class="coll" style="top:180px">products<div class="hi"></div><div class="no"></div></div>
+    <div class="coll" style="top:240px">customers<div class="hi"></div><div class="no"></div></div>
+    <div class="coll" style="top:300px">payments<div class="hi"></div><div class="no"></div></div>
+  </div>
+
+  <div id="gate"><div class="bars"></div><div class="arch"></div><div class="sign">leasegate</div></div>
+
+  <div id="john" class="person" style="left:60px"></div>
+  <div id="maya" class="person" style="left:380px"></div>
+  <div id="omar" class="person" style="left:580px"></div>
+
+  <div id="title"><h1>leasegate</h1><p>Temporary database access for MongoDB</p></div>
+
+  <div id="say1" class="bubble" style="left:30px">Orders are failing. I need to see the data.</div>
+  <div id="say2" class="bubble" style="left:300px; top:218px">With the password, you could open <u>everything</u>.</div>
+  <div id="say3" class="bubble" style="left:40px">I ask. I don't keep a password.</div>
+
+  <!-- 1. request with one query -->
+  <div id="form" class="card" style="left:250px; top:22px; width:500px">
+    <header><b class="brand">leasegate</b><span>John</span></header>
+    <main class="flow">
+      <h2>New request</h2>
+      <div class="note">Your query goes to <b>team-lead</b>, then to <b>dba</b>. After the last approval leasegate runs it, once.</div>
+      <div class="row field">
+        <div style="flex:1"><div class="label">Collection</div><div class="input mono">shop.orders</div></div>
+        <div style="width:130px"><div class="label">Operation</div><div class="input mono">find</div></div>
+      </div>
+      <div class="field"><div class="label">Query (JSON)</div><div class="input mono" id="type1"></div></div>
+      <div class="field"><div class="label">Reason</div><div class="input" id="type2"></div></div>
+      <span class="btn primary" id="send">Send request</span>
+    </main>
+  </div>
+  <div id="mail1" class="tag">✉ New request</div>
+
+  <!-- 2. approval -->
+  <div id="review" class="card" style="left:250px; top:22px; width:500px">
+    <header><b class="brand">leasegate</b><span class="stack"><span id="who1">Maya · team lead</span><span id="who2">Omar · DBA</span></span></header>
+    <main class="flow">
+      <h2>John asks to run one query <span class="badge">Waiting for approval</span></h2>
+      <pre>find on shop.orders
+{ "filter": { "status": "failed" } }</pre>
+      <div class="small">Reason: Ticket 482, orders are failing</div>
+      <div class="step"><span class="num">1</span><b>team-lead</b><span class="stack"><span id="s1w" class="small">Waiting for approval</span><span id="s1ok" class="badge">✓ Approved by Maya</span></span></div>
+      <div class="step"><span class="num">2</span><b>dba</b><span class="badge muted">6-digit code</span><span class="stack"><span id="s2n" class="small">Next</span><span id="s2w" class="small">Waiting for approval</span><span id="s2ok" class="badge">✓ Approved by Omar</span></span></div>
+      <div class="row" style="margin-top:8px"><span class="btn primary" id="ok">Approve</span><span class="btn danger">Reject</span><span id="code" class="input mono" style="width:100px"></span></div>
+    </main>
+  </div>
+
+  <!-- 3. result -->
+  <div id="result" class="card" style="left:250px; top:22px; width:500px">
+    <header><b class="brand">leasegate</b><span>John</span></header>
+    <main class="flow">
+      <h2>Result <span class="badge muted">Done</span></h2>
+      <div class="small" style="margin-bottom:8px">Only you see this. It is deleted in 30 minutes.</div>
+      <pre>[
+  { "_id": 9121, "status": "failed", "error": "card_expired" },
+  { "_id": 9144, "status": "failed", "error": "card_expired" }
+]</pre>
+      <span class="btn">Copy the result</span> <span class="btn">Download JSON</span>
+    </main>
+  </div>
+  <div id="eye1" class="tag red" style="left:360px; top:338px">Approvers do not see the result</div>
+
+  <!-- 4. temporary user -->
+  <div id="form2" class="card" style="left:180px; top:22px; width:520px">
+    <header><b class="brand">leasegate</b><span>John</span></header>
+    <main class="flow">
+      <h2>New request</h2>
+      <div class="note">This policy has <b>one step</b>: team-lead.</div>
+      <div class="row field">
+        <div style="flex:1"><div class="label">Collections</div><div class="input mono">☑ shop.orders ☑ shop.products</div></div>
+      </div>
+      <div class="row field">
+        <div style="flex:1"><div class="label">Access</div><div class="input">read</div></div>
+        <div style="flex:1"><div class="label">Duration</div><div class="input">15 minutes</div></div>
+      </div>
+      <div class="field"><div class="label">Reason</div><div class="input">Fix the card check, ticket 482</div></div>
+      <span class="btn primary" id="send2">Send request</span>
+    </main>
+  </div>
+  <div id="yes" class="bubble" style="left:300px">Looks right. <span style="color:var(--brand)">✓ Approved</span></div>
+  <div id="take" class="card" style="left:120px; top:100px; width:360px">
+    <header><b class="brand">leasegate</b><span class="badge">Approved</span></header>
+    <main class="flow"><h2>Your request is approved</h2><p class="small">The 15 minutes start when you take it.</p><span class="btn primary" id="takebtn">Take access</span></main>
+  </div>
+  <div id="creds" class="card" style="left:60px; top:22px; width:400px">
+    <header><b class="brand">leasegate</b><span>John</span></header>
+    <main class="flow">
+      <h2>Your temporary access</h2>
+      <div class="small" style="margin-bottom:8px">Copy it now: the password is <b>shown only once</b>.</div>
+      <div class="field"><div class="label">User name</div><div class="input mono">jit_7f3a9c</div></div>
+      <div class="field"><div class="label">Password</div><div class="input mono">••••••••••••••••</div></div>
+      <span class="btn primary">I copied it</span>
+    </main>
+  </div>
+  <div id="user" class="tag" style="left:520px; top:482px">👤 jit_7f3a9c · read only</div>
+  <div id="clock">
+    <svg width="200" height="200" viewBox="0 0 200 200" fill="none" stroke-width="14">
+      <circle cx="100" cy="100" r="86" fill="#fff" stroke="#d0d7de"/>
+      <circle id="ring" cx="100" cy="100" r="86" stroke="#13623f" pathLength="1" stroke-dasharray="1 1" transform="rotate(-90 100 100)"/>
+    </svg>
+    <b id="time">15:00</b>
+  </div>
+
+  <!-- 5. removed -->
+  <div id="gone" class="tag red" style="left:480px; top:482px">✕ User removed · connection refused</div>
+  <div id="audit" class="card" style="left:200px; top:40px; width:520px">
+    <header><b class="brand">leasegate</b><span>Audit log</span></header>
+    <main class="flow mono">
+      <div id="a1">John asked for access</div>
+      <div id="a2">Maya approved the request</div>
+      <div id="a3">Temporary user jit_7f3a9c created</div>
+      <div id="a4">Temporary user jit_7f3a9c removed</div>
+    </main>
+  </div>
+
+  <div id="end">
+    <h1>leasegate</h1>
+    <p><b>No permanent database passwords.</b></p>
+    <p>Each access has a person, a reason, an approval, an end time<br>and a line in the audit log.</p>
+    <p style="margin-top:36px">Open source (MIT) · runs on your own servers</p>
+    <p class="mono" style="font-size:20px">github.com/bdemirpolat/leasegate</p>
+    <p class="small" style="margin-top:48px">Early development, not released yet. Queries-only databases and MongoDB Atlas: approved queries, no temporary users.<br>Atlas is not yet tested on a real cluster.</p>
+  </div>
+</div>
+</div>
+
+<p id="caption" aria-live="polite"></p>
+
+<nav aria-label="Player">
+  <button id="play">Pause</button>
+  <input id="seek" type="range" min="0" step="0.1" value="0" aria-label="Position">
+  <output id="clocktext"></output>
+</nav>
+
+<script>
+const END = 90;
+const $ = (s) => document.querySelector(s);
+const anims = [];
+
+// One paused Web Animation per movement; render(t) moves them all, so seeking works.
+function anim(sel, at, frames, dur, fill) {
+  document.querySelectorAll(sel).forEach((el) => {
+    const a = el.animate(frames, { delay: at * 1000, duration: dur * 1000, fill, easing: 'ease-in-out' });
+    a.pause();
+    anims.push(a);
+  });
+}
+// An element is hidden until show(). The first call per element must be show().
+const show = (s, at, from = 'translateY(24px) scale(.96)', dur = 0.6) =>
+  anim(s, at, [{ opacity: 0, transform: from }, { opacity: 1, transform: 'none' }], dur, 'both');
+const to = (s, at, frames, dur = 0.6) => anim(s, at, frames, dur, 'forwards');
+const hide = (s, at) => to(s, at, [{ opacity: 0 }], 0.4);
+const on = (s, at) => to(s, at, [{ opacity: 1 }], 0.3);
+const press = (s, at) => to(s, at, [{ transform: 'none' }, { transform: 'scale(.88)' }, { transform: 'none' }], 0.4);
+const draw = (s, at, dur) => anim(s, at, [{ strokeDasharray: '1 1', strokeDashoffset: 1, opacity: 1 }, { strokeDasharray: '1 1', strokeDashoffset: 0, opacity: 1 }], dur, 'forwards');
+const later = (s) => anim(s, 0, [{ opacity: 0 }, { opacity: 0 }], 0.001, 'both');
+
+// Original little characters.
+function person(id, name, role, shirt, skin, hair, style) {
+  const hairPath = {
+    short: 'M34 46 C30 6 90 6 86 46 C80 28 62 26 34 46Z',
+    long: 'M28 84 C18 2 102 2 92 84 L82 84 C88 40 76 28 60 28 C44 28 32 40 38 84Z',
+    curly: 'M32 48 C20 30 34 12 46 18 C52 4 74 6 78 18 C94 14 98 36 88 48 C82 28 40 28 32 48Z',
+  }[style];
+  $(id).innerHTML = `<svg width="120" height="180" viewBox="0 0 120 180">
+    <rect x="38" y="140" width="16" height="40" rx="7" fill="#2d333b"/><rect x="66" y="140" width="16" height="40" rx="7" fill="#2d333b"/>
+    <rect x="22" y="80" width="76" height="72" rx="28" fill="${shirt}"/>
+    <circle cx="60" cy="50" r="28" fill="${skin}"/><path d="${hairPath}" fill="${hair}"/>
+    <circle cx="50" cy="52" r="3.5" fill="#1b1f23"/><circle cx="70" cy="52" r="3.5" fill="#1b1f23"/>
+    <path d="M51 64 Q60 70 69 64" stroke="#1b1f23" stroke-width="2.5" fill="none" stroke-linecap="round"/>
+  </svg><b>${name}</b><small>${role}</small>`;
+}
+person('#john', 'John', 'developer', '#0969da', '#f2c29b', '#5a3825', 'short');
+person('#maya', 'Maya', 'team lead', '#8250df', '#c68a63', '#1f1a17', 'long');
+person('#omar', 'Omar', 'DBA', '#bc4c00', '#e0a878', '#2b2118', 'curly');
+// People breathe a little all the time.
+document.querySelectorAll('.person svg').forEach((el, i) => {
+  const a = el.animate([{ transform: 'translateY(0)' }, { transform: 'translateY(-4px)' }], { duration: 900 + i * 90, iterations: Infinity, direction: 'alternate', easing: 'ease-in-out' });
+  a.pause();
+  anims.push(a);
+});
+
+['#say1', '#say2', '#say3', '#gate', '#title', '#form', '#mail1', '#review', '#result', '#eye1', '#form2', '#yes', '#take', '#creds', '#user', '#clock', '#gone', '#audit', '#end', '.hi', '.no', '#keyline', '#beam', '#wire1', '#wire2', '#s1ok', '#s2w', '#s2ok', '#who2', '#code', '#a1', '#a2', '#a3', '#a4'].forEach(later);
+
+// ---- Scene 1: the problem (0-13)
+show('#db', 0.2, 'translateX(120px)', 1);
+show('#john', 0.6, 'translateX(-200px)', 1.2);
+show('#say1', 2.2); hide('#say1', 5.4);
+show('#maya', 4.6, 'translateX(500px)', 1.4);
+show('#say2', 6.2);
+draw('#keyline', 8, 1.4);
+[1, 2, 3, 4].forEach((n, i) => on(`.coll:nth-of-type(${n + 2}) .no`, 9.2 + i * 0.3));
+hide('#say2', 12.2); hide('#keyline', 12.6); hide('.no', 12.8);
+
+// ---- Scene 2: leasegate arrives (13-19)
+hide('#maya', 13);
+show('#gate', 13.3, 'translateY(-640px)', 0.9);
+to('#gate', 14.2, [{ transform: 'none' }, { transform: 'translateY(-14px)' }, { transform: 'none' }], 0.35);
+show('#title', 14.4); hide('#title', 18.4);
+show('#say3', 16); hide('#say3', 18.6);
+
+// ---- Scene 3: the request (19-31)
+show('#form', 19.2, 'translate(-200px, 160px) scale(.3)', 0.8);
+press('#send', 28.3);
+to('#form', 29, [{ opacity: 0, transform: 'translate(-60px, 40px) scale(.2)' }], 0.6);
+show('#maya', 29, 'translateX(120px)');
+anim('#mail1', 29.4, [{ opacity: 0, left: '110px', top: '330px' }, { opacity: 1, left: '260px', top: '220px' }, { opacity: 1, left: '380px', top: '330px' }], 1.6, 'both');
+hide('#mail1', 31.4);
+
+// ---- Scene 4: two approvals (31-45)
+show('#review', 31.6, 'translate(0, 200px) scale(.4)', 0.8);
+press('#ok', 35.8);
+hide('#s1w', 36.2); on('#s1ok', 36.4);
+hide('#s2n', 37); on('#s2w', 37.2);
+show('#omar', 37, 'translateX(400px)', 1);
+hide('#who1', 38); on('#who2', 38.2);
+on('#code', 39);
+press('#ok', 41.4);
+hide('#s2w', 41.8); on('#s2ok', 42);
+hide('#review', 44.2); hide('#maya', 44.4); hide('#omar', 44.4);
+
+// ---- Scene 5: the query runs once (45-55)
+draw('#beam', 45, 1);
+on('.coll:nth-of-type(3) .hi', 45.9);
+hide('#beam', 48); hide('.coll:nth-of-type(3) .hi', 48);
+show('#result', 47.4, 'translate(300px, 80px) scale(.3)', 0.9);
+show('#eye1', 50.2);
+hide('#result', 54.4); hide('#eye1', 54.4);
+
+// ---- Scene 6: temporary user (55-76)
+show('#form2', 55.4);
+press('#send2', 58.6);
+hide('#form2', 59.2);
+on('#maya', 59.3);
+show('#yes', 60); hide('#yes', 62.2);
+hide('#maya', 62.2);
+show('#take', 62.6);
+press('#takebtn', 64.6);
+hide('#take', 65.1);
+show('#creds', 65.4);
+show('#user', 66.4);
+draw('#wire1', 68, 1.2);
+draw('#wire2', 68.3, 1.2);
+on('.coll:nth-of-type(3) .hi', 69.1); on('.coll:nth-of-type(4) .hi', 69.4);
+on('.coll:nth-of-type(5) .no', 69.8); on('.coll:nth-of-type(6) .no', 70);
+hide('#creds', 70.6);
+show('#clock', 70.8, 'scale(.2)');
+to('#ring', 71.5, [{ strokeDashoffset: 0 }, { strokeDashoffset: 1 }], 5.5);
+
+// ---- Scene 7: time is over (77-84)
+to('#clock', 77, [{ transform: 'scale(1.15)' }, { transform: 'none' }], 0.5);
+['#wire1', '#wire2'].forEach((w) => {
+  to(w, 77.2, [{ stroke: '#a40e26', transform: 'none' }, { stroke: '#a40e26', transform: 'translateY(90px)', opacity: 0 }], 1);
+});
+hide('.hi', 77.2);
+to('#user', 77.2, [{ opacity: 0, transform: 'translateY(60px) rotate(8deg)' }], 0.8);
+show('#gone', 78.2);
+hide('#clock', 79.4); hide('.no', 79.4);
+show('#audit', 79.8);
+['#a1', '#a2', '#a3', '#a4'].forEach((a, i) => show(a, 80.4 + i * 0.5, 'translateX(-20px)', 0.3));
+
+// ---- End card
+show('#end', 84, 'scale(1.04)', 0.8);
+
+const captions = [
+  [0, 'John, a developer, needs data from the database.'],
+  [4.6, 'A database password would give much more than John needs.'],
+  [13, 'leasegate stands between people and the database.'],
+  [19, 'John asks for one query: which collection, what to run, and why.'],
+  [31, 'The team lead sees the exact query, and approves.'],
+  [37, 'This policy has a second step, so the request goes to the DBA.'],
+  [45, 'After the last approval, leasegate runs the query. Once.'],
+  [50, 'Only John sees the result. Nobody got a password.'],
+  [55, 'Later, John needs more: a temporary database user.'],
+  [59.3, 'This policy needs only one approval.'],
+  [63, 'John takes the access. leasegate creates a MongoDB user.'],
+  [68, 'The user can read only the approved collections.'],
+  [71.5, '15 minutes…'],
+  [77, 'Time is over. The user is removed, and open connections stop working.'],
+  [80, 'Everything is written to the audit log.'],
+  [84, 'Temporary database access for MongoDB.'],
+];
+const typed = [['#type1', 21, '{ "filter": { "status": "failed" } }'], ['#type2', 24.4, 'Ticket 482: orders are failing'], ['#code', 39.4, '482 913', 5]];
+
+function render(t) {
+  anims.forEach((a) => { a.currentTime = t * 1000; });
+  const line = captions.findLast(([at]) => t >= at)[1];
+  if ($('#caption').textContent !== line) $('#caption').textContent = line;
+  for (const [id, at, text, speed = 14] of typed) $(id).textContent = text.slice(0, Math.max(0, Math.floor((t - at) * speed)));
+  const left = Math.round(900 * (1 - Math.min(1, Math.max(0, (t - 71.5) / 5.5))));
+  $('#time').textContent = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
+  $('#time').style.color = left === 0 ? 'var(--danger)' : '';
+  $('#seek').value = t;
+  $('#clocktext').textContent = `${Math.floor(t)} / ${END} s`;
+}
+
+// Open with #t=40 to start paused at that second.
+const fixed = location.hash.match(/t=([\d.]+)/);
+const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+// With reduced motion nothing moves by itself: show one still picture.
+let t = fixed ? Number(fixed[1]) : calm ? 11 : 0;
+let playing = !fixed && !calm;
+let last;
+const label = () => { $('#play').textContent = playing ? 'Pause' : t >= END ? 'Replay' : 'Play'; };
+function toggle() {
+  if (!playing && (t >= END || (calm && t === 11))) t = 0;
+  playing = !playing;
+  label();
+}
+function tick(now) {
+  if (playing) {
+    t = Math.min(END, t + (now - (last ?? now)) / 1000);
+    if (t >= END) { playing = false; label(); }
+    render(t);
+  }
+  last = now;
+  requestAnimationFrame(tick);
+}
+$('#seek').max = END;
+$('#seek').oninput = (e) => { t = Number(e.target.value); render(t); label(); };
+$('#play').onclick = toggle;
+addEventListener('keydown', (e) => { if (e.key === ' ' && e.target === document.body) { e.preventDefault(); toggle(); } });
+function fit() {
+  // The caption and the controls need about 110px under the picture.
+  const k = Math.min(innerWidth / 1280, (innerHeight - 110) / 660);
+  $('#stage').style.transform = `scale(${k})`;
+  $('#frame').style.width = `${1280 * k}px`;
+  $('#frame').style.height = `${660 * k}px`;
+  $('#caption').style.width = `${1280 * k}px`;
+}
+addEventListener('resize', fit);
+addEventListener('hashchange', () => location.reload());
+fit(); label(); render(t);
+requestAnimationFrame(tick);
+</script>
+</body>
+</html>
