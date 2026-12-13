@@ -13,9 +13,9 @@ leasegate is open source (MIT) and runs on your own servers.
 
 Website: <https://bdemirpolat.github.io/leasegate/>
 
-> **Status: early development. Not released, not ready for production.**
-> The main flow works and is tested on MongoDB 8.0. No image is published yet:
-> Docker builds it from the source. See [what is missing](#not-there-yet).
+> **Status: early development (v0.1.0). Not ready for production.**
+> The main flow works and is tested on MongoDB 8.0.
+> See [what is missing](#not-there-yet).
 
 ## The problem it solves
 
@@ -169,7 +169,6 @@ Good to know:
 
 ## Not there yet
 
-- A published Docker image
 - Temporary users on MongoDB Atlas (it needs the Atlas API)
 - A ready Grafana dashboard
 - Slack, Teams and Telegram notifications
@@ -287,22 +286,23 @@ Everything else is set in the web app.
 
 You need a server with Docker, and a domain that points to it (ports 80 and
 443). [`deploy/docker-compose.yml`](deploy/docker-compose.yml) starts leasegate,
-its own MongoDB and Caddy, which gets the HTTPS certificate.
+its own MongoDB and Caddy, which gets the HTTPS certificate. The image is
+`ghcr.io/bdemirpolat/leasegate`, for amd64 and arm64.
 
 ```sh
 git clone https://github.com/bdemirpolat/leasegate.git
 cd leasegate/deploy
 cp .env.example .env    # then fill it in
 chmod 600 .env
-docker compose up -d --build
+docker compose up -d
 docker compose logs leasegate    # the setup token
 ```
 
 - Back up the MongoDB volume and `LEASEGATE_SECRET_KEY`, in different places.
 - The monitoring port is open on the server itself only (`127.0.0.1:9464`).
 - Logs are limited to 50 MB for each service.
-- With your own reverse proxy or MongoDB, run only the image
-  (`docker build -t leasegate .`).
+- With your own reverse proxy or MongoDB, run only the image.
+- To build it from the source instead: `docker compose up -d --build`.
 - Server commands run inside the container, for example
   `docker compose exec leasegate leasegate repair-idp`.
 - Tested on one computer with a local certificate. Not yet tested with a real
