@@ -337,13 +337,14 @@ All three are off until an admin turns them on in Settings.
   HTTP). No users, queries or secrets are sent.
 
 The page and `/metrics` are on their own port with their own password, shown
-once. This port has no HTTPS: keep it on a private network, or use an SSH
+once. Sign in with the user name `admin` and that password (any user name
+works). This port has no HTTPS: keep it on a private network, or use an SSH
 tunnel. A Prometheus setup:
 
 ```yaml
 scrape_configs:
   - job_name: leasegate
-    basic_auth: { username: prometheus, password_file: /etc/prometheus/leasegate-password }
+    basic_auth: { username: admin, password_file: /etc/prometheus/leasegate-password }
     static_configs:
       - targets: ["127.0.0.1:9464"]
 rule_files: [leasegate-alerts.yml]

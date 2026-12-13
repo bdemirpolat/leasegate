@@ -26,8 +26,8 @@ func NewMonitorHandler(svc *service.Service) http.Handler {
 			case !on(page, scrape):
 				http.NotFound(w, r)
 			case !right:
-				w.Header().Set("WWW-Authenticate", `Basic realm="leasegate monitoring", charset="UTF-8"`)
-				http.Error(w, "The password is on the Settings page of leasegate.", http.StatusUnauthorized)
+				w.Header().Set("WWW-Authenticate", `Basic realm="leasegate monitoring - user name: admin", charset="UTF-8"`)
+				http.Error(w, "User name: admin. The password is shown once, when it is made on the Settings page of leasegate.", http.StatusUnauthorized)
 			default:
 				next(w, r)
 			}

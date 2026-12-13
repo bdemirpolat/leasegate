@@ -367,7 +367,8 @@ down or not set up.
    password and sender address. User and password are optional, because some
    company mail servers do not need them. The password is stored encrypted and
    never shown again.
-2. "Send test email" sends one to the admin and shows the error if it fails.
+2. "Send test email" asks for the address, with the admin's own filled in,
+   and shows the error if it fails.
 3. The email says who asks for what: requester, database, collections, action,
    duration. It has one button, "Open request". Example: "Ahmet asks for read
    access to `prod / shop.coupons` for 15 minutes."
@@ -800,7 +801,9 @@ Rules:
 - It is off until an admin turns it on in the UI (8.5). leasegate then makes a
   password and shows it once; only its hash is stored. The page and `/metrics`
   ask for it with HTTP Basic auth, which browsers and Prometheus both support.
-  So it does not need the SSO, and works when the SSO is broken.
+  So it does not need the SSO, and works when the SSO is broken. Only the
+  password is checked. The UI, the login prompt and the docs name the user
+  `admin`, because a browser asks for a name.
 - The compose file opens the port only on `127.0.0.1` of the server. From
   outside, use an SSH tunnel: this port has no HTTPS.
 - It only reads. It never shows user names, emails, queries, request bodies,

@@ -21,7 +21,7 @@ func TestEmailSettings(t *testing.T) {
 	c.want(c.SaveEmail(ctx, c.dev, in), errForbidden)
 	_, err := c.GetEmail(ctx, c.dev)
 	c.want(err, errForbidden)
-	c.want(c.TestEmail(ctx, c.admin), errEmailNotSet)
+	c.want(c.TestEmail(ctx, c.admin, TestEmailInput{To: "ops@example.com"}), errEmailNotSet)
 	c.want(c.SaveEmail(ctx, c.admin, SaveEmailInput{Host: "mail.example.com", Port: 25, TLS: "none", From: "jit@example.com"}), errEmailNoTLS)
 	c.want(c.SaveEmail(ctx, c.admin, in), nil)
 
@@ -102,9 +102,9 @@ func TestSendEmails(t *testing.T) {
 
 	// The test button shows what the mail server said.
 	var svcErr *Error
-	if err := c.TestEmail(ctx, c.admin); !errors.As(err, &svcErr) || svcErr.Code != "email_failed" {
+	if err := c.TestEmail(ctx, c.admin, TestEmailInput{To: "ops@example.com"}); !errors.As(err, &svcErr) || svcErr.Code != "email_failed" {
 		t.Fatalf("TestEmail() with a broken server = %v", err)
 	}
 	server.Fail(false)
-	c.want(c.TestEmail(ctx, c.admin), nil)
+	c.want(c.TestEmail(ctx, c.admin, TestEmailInput{To: "ops@example.com"}), nil)
 }

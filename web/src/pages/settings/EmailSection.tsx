@@ -45,7 +45,7 @@ export function EmailSection({ address }: { address: string }) {
 
 type Props = {
   settings: EmailSettings
-  /** Where the test email goes. */
+  /** The admin's own email, offered for the test email. */
   address: string
 }
 
@@ -54,13 +54,14 @@ function EmailForm({ settings, address }: Props) {
   const test = useTestEmail()
   const remove = useDeleteEmail()
   const [confirming, setConfirming] = useState(false)
+  // null: the test email dialog is closed.
+  const [testTo, setTestTo] = useState<string | null>(null)
   const [host, setHost] = useState(settings.host)
   const [port, setPort] = useState(String(settings.port || 587))
   const [tls, setTLS] = useState<EmailTLS>(settings.tls || 'starttls')
   const [username, setUsername] = useState(settings.username)
   const [password, setPassword] = useState('')
   const [from, setFrom] = useState(settings.from)
-  const error = save.error ?? test.error
 
   const submit = () => {
     test.reset()
@@ -168,10 +169,10 @@ function EmailForm({ settings, address }: Props) {
             />
           )}
         </Field>
-        {error && <Alert>{error.message}</Alert>}
+        {save.error && <Alert>{save.error.message}</Alert>}
         <Status>
           {test.isSuccess
-            ? `Test email sent to ${address}.`
+            ? `Test email sent to ${test.variables}.`
             : save.isSuccess && 'Saved.'}
         </Status>
         <FormButtons>
@@ -182,10 +183,12 @@ function EmailForm({ settings, address }: Props) {
             <>
               <Button
                 variant="secondary"
-                onClick={() => test.mutate()}
-                disabled={test.isPending}
+                onClick={() => {
+                  test.reset()
+                  setTestTo(address)
+                }}
               >
-                {test.isPending ? 'Sending…' : 'Send test email'}
+                Send test email
               </Button>
               <Button variant="secondary" onClick={() => setConfirming(true)}>
                 Turn off
@@ -197,6 +200,30 @@ function EmailForm({ settings, address }: Props) {
           <Muted>The test email uses the saved settings.</Muted>
         )}
       </Form>
+      {testTo !== null && (
+        <ConfirmDialog
+          title="Send test email"
+          confirmLabel={test.isPending ? 'Sending…' : 'Send'}
+          variant="primary"
+          change={test}
+          input={testTo.trim()}
+          onClose={() => setTestTo(null)}
+        >
+          <Field label="Send to">
+            {(control) => (
+              <input
+                {...control}
+                type="email"
+                value={testTo}
+                onChange={(e) => setTestTo(e.target.value)}
+                placeholder={address}
+                required
+                maxLength={320}
+              />
+            )}
+          </Field>
+        </ConfirmDialog>
+      )}
       {confirming && (
         <ConfirmDialog
           title="Turn off email?"

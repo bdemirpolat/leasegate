@@ -9,6 +9,7 @@ import type {
 /** Fake mail settings API, off at the start. The bodies sent are recorded. */
 export function emailHandlers() {
   const sent: SaveEmailInput[] = []
+  const tested: unknown[] = []
   let settings: EmailSettings = {
     configured: false,
     host: '',
@@ -31,17 +32,18 @@ export function emailHandlers() {
       }
       return new HttpResponse(null, { status: 204 })
     }),
-    http.post('/api/settings/email/test', () =>
-      HttpResponse.json(
+    http.post('/api/settings/email/test', async ({ request }) => {
+      tested.push(await request.json())
+      return HttpResponse.json(
         {
           code: 'email_failed',
           message: 'Could not send: 535 wrong password',
         },
         { status: 502 },
-      ),
-    ),
+      )
+    }),
   ]
-  return { handlers, sent }
+  return { handlers, sent, tested }
 }
 
 /** Fake system settings API, debug mode off at the start. */

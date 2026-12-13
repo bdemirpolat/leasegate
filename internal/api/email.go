@@ -27,7 +27,12 @@ func (h *Handler) DeleteEmail(w http.ResponseWriter, r *http.Request) {
 	h.reply(w, r, nil, h.svc.DeleteEmail(r.Context(), currentUser(r)))
 }
 
-// TestEmail sends a test email to the admin.
+// TestEmail sends a test email to the address the admin typed.
 func (h *Handler) TestEmail(w http.ResponseWriter, r *http.Request) {
-	h.reply(w, r, nil, h.svc.TestEmail(r.Context(), currentUser(r)))
+	var in service.TestEmailInput
+	if err := decode(r, &in); err != nil {
+		h.writeError(w, r, err)
+		return
+	}
+	h.reply(w, r, nil, h.svc.TestEmail(r.Context(), currentUser(r), in))
 }

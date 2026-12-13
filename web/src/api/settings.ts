@@ -88,7 +88,7 @@ export function useDeleteEmail() {
 }
 
 export function useTestEmail() {
-  return useChange(() => api.post('/api/settings/email/test'))
+  return useChange((to: string) => api.post('/api/settings/email/test', { to }))
 }
 
 /** The monitoring port and OpenTelemetry. Secrets are never sent back. */

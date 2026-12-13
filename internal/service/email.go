@@ -40,6 +40,11 @@ type SaveEmailInput struct {
 	From     string `json:"from" validate:"required,max=300"`
 }
 
+// TestEmailInput is the body of POST /api/settings/email/test.
+type TestEmailInput struct {
+	To string `json:"to" validate:"required,email,max=320"`
+}
+
 // EmailSettings is what admins see of the mail server, without the password.
 type EmailSettings struct {
 	Configured  bool   `json:"configured"`
@@ -129,8 +134,8 @@ func (s *Service) DeleteEmail(ctx context.Context, actor model.User) error {
 	})
 }
 
-// TestEmail sends a test message to the actor with the saved settings.
-func (s *Service) TestEmail(ctx context.Context, actor model.User) error {
+// TestEmail sends a test message with the saved settings.
+func (s *Service) TestEmail(ctx context.Context, actor model.User, in TestEmailInput) error {
 	if !actor.IsAdmin {
 		return errForbidden
 	}
@@ -141,7 +146,7 @@ func (s *Service) TestEmail(ctx context.Context, actor model.User) error {
 	if !ok {
 		return errEmailNotSet
 	}
-	msg, err := emailMessage(actor.Email, "leasegate test email", nil, "Open leasegate", s.publicURL)
+	msg, err := emailMessage(in.To, "leasegate test email", nil, "Open leasegate", s.publicURL)
 	if err != nil {
 		return err
 	}

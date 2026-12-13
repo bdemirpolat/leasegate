@@ -12,7 +12,7 @@ import { SettingsPage } from './SettingsPage'
 
 test('an admin turns email on and sees why a test failed', async () => {
   const user = userEvent.setup()
-  const { handlers, sent } = emailHandlers()
+  const { handlers, sent, tested } = emailHandlers()
   server.use(
     ...handlers,
     ...systemHandlers().handlers,
@@ -33,8 +33,15 @@ test('an admin turns email on and sees why a test failed', async () => {
   expect(screen.getByLabelText('Password')).toHaveProperty('value', '')
 
   await user.click(screen.getByRole('button', { name: 'Send test email' }))
+  const to = screen.getByLabelText('Send to')
+  expect(to).toHaveProperty('value', 'admin@example.com')
+  expect(to).toHaveProperty('placeholder', 'admin@example.com')
+  await user.clear(to)
+  await user.type(to, 'ops@example.com')
+  await user.click(screen.getByRole('button', { name: 'Send' }))
   const alert = await screen.findByRole('alert')
   expect(alert.textContent).toContain('535 wrong password')
+  expect(tested).toEqual([{ to: 'ops@example.com' }])
 })
 
 test('an admin turns debug mode on and off', async () => {
@@ -75,5 +82,6 @@ test('an admin turns the monitoring page on and gets the password once', async (
     'Password of the monitoring port',
   )
   expect(password).toHaveProperty('value', 'MONITORPASSWORD')
+  screen.getByText(/User name: admin/)
   expect(sent).toEqual([{ page_on: true, metrics_on: false }])
 })

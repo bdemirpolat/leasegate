@@ -59,9 +59,11 @@ function MonitoringForm({ settings }: { settings: MonitoringSettings }) {
         />
         <Muted>
           The server listens on {settings.listen} (LEASEGATE_MONITOR_LISTEN). It
-          has no HTTPS, so keep this port inside your private network. The
-          browser asks for a user name and a password: the user name can be
-          anything.
+          has no HTTPS, so keep this port inside your private network.
+        </Muted>
+        <Muted>
+          To sign in there, use the user name <strong>admin</strong> and the
+          monitoring password. Any other user name works too.
         </Muted>
         {save.error && <Alert>{save.error.message}</Alert>}
         <Status>{save.isSuccess && !password && 'Saved.'}</Status>
@@ -80,7 +82,7 @@ function MonitoringForm({ settings }: { settings: MonitoringSettings }) {
         <CopyField
           label="Password of the monitoring port"
           value={password}
-          hint="Copy it now. It is not shown again."
+          hint="User name: admin. Copy the password now. It is not shown again."
         />
       )}
       {confirming && (
