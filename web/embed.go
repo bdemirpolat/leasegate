@@ -8,3 +8,9 @@ import "embed"
 //
 //go:embed all:dist
 var Dist embed.FS
+
+// QueryExamples are the example queries of the request form. Agents get the
+// same ones.
+//
+//go:embed src/api/queryExamples.json
+var QueryExamples string

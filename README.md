@@ -41,6 +41,9 @@ error. Nobody gets a password.
 That result is kept encrypted for a short time (30 minutes, an admin can change
 it), then deleted.
 
+The form shows ready examples (filter, sort, limit, distinct, group and more),
+and agents get the same ones.
+
 ## With or without an admin user
 
 You choose this for each database when you add it. It cannot be changed later.

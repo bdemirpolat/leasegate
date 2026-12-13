@@ -1,0 +1,35 @@
+.examples {
+  font-size: var(--text-sm);
+}
+
+.examples summary {
+  cursor: pointer;
+}
+
+.examples ul {
+  list-style: none;
+  padding: 0;
+  margin: var(--space-3) 0 0;
+  display: grid;
+  gap: var(--space-3);
+}
+
+.head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-3);
+  margin-bottom: var(--space-1);
+}
+
+.op {
+  color: var(--color-text-muted);
+  font-family: var(--font-mono);
+}
+
+.examples code {
+  display: block;
+  font-family: var(--font-mono);
+  overflow-wrap: anywhere;
+  color: var(--color-text-muted);
+}

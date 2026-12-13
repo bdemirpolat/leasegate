@@ -1,0 +1,96 @@
+[
+  {
+    "operation": "find",
+    "title": "Filter",
+    "args": { "filter": { "status": "open" } }
+  },
+  {
+    "operation": "find",
+    "title": "Limit: only the first 10",
+    "args": { "filter": {}, "limit": 10 }
+  },
+  {
+    "operation": "find",
+    "title": "Sort: newest first",
+    "args": { "filter": {}, "sort": { "created_at": -1 }, "limit": 10 }
+  },
+  {
+    "operation": "find",
+    "title": "Projection: only some fields",
+    "args": { "filter": {}, "projection": { "status": 1, "total": 1 } }
+  },
+  {
+    "operation": "find",
+    "title": "Compare, lists and dates",
+    "args": {
+      "filter": {
+        "total": { "$gte": 100 },
+        "status": { "$in": ["new", "paid"] },
+        "created_at": { "$gte": { "$date": "2026-01-01T00:00:00Z" } }
+      }
+    }
+  },
+  {
+    "operation": "count",
+    "title": "Count documents",
+    "args": { "filter": { "status": "open" } }
+  },
+  {
+    "operation": "aggregate",
+    "title": "Distinct values of a field",
+    "args": { "pipeline": [{ "$group": { "_id": "$status" } }] }
+  },
+  {
+    "operation": "aggregate",
+    "title": "Group: count and sum per value",
+    "args": {
+      "pipeline": [
+        {
+          "$group": {
+            "_id": "$status",
+            "count": { "$sum": 1 },
+            "total": { "$sum": "$total" }
+          }
+        },
+        { "$sort": { "count": -1 } }
+      ]
+    }
+  },
+  {
+    "operation": "aggregate",
+    "title": "Next page: skip 100, take 100",
+    "args": {
+      "pipeline": [
+        { "$sort": { "_id": 1 } },
+        { "$skip": 100 },
+        { "$limit": 100 }
+      ]
+    }
+  },
+  {
+    "operation": "insertMany",
+    "title": "Add documents",
+    "args": { "documents": [{ "name": "new" }] }
+  },
+  {
+    "operation": "updateMany",
+    "title": "Change one document",
+    "args": {
+      "filter": { "_id": 1 },
+      "update": { "$set": { "status": "done" } }
+    }
+  },
+  {
+    "operation": "updateMany",
+    "title": "Change all that match",
+    "args": {
+      "filter": { "status": "new" },
+      "update": { "$set": { "status": "done" } }
+    }
+  },
+  {
+    "operation": "deleteMany",
+    "title": "Delete all that match",
+    "args": { "filter": { "status": "old" } }
+  }
+]

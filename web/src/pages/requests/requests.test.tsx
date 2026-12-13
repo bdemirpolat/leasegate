@@ -155,3 +155,22 @@ test('a normal user cannot open the admin pages', async () => {
   await screen.findByRole('heading', { name: 'Page not found' })
   expect(screen.queryByRole('link', { name: 'Databases' })).toBeNull()
 })
+
+test('an example fills the query and its operation', async () => {
+  const user = userEvent.setup()
+  open('/requests/new', { access: [{ ...policy, queries: true }] })
+  await user.click(await screen.findByText(/^Examples:/))
+  await user.click(
+    screen.getByRole('button', {
+      name: 'Use the example: Distinct values of a field',
+    }),
+  )
+  expect(screen.getByLabelText('Operation')).toHaveProperty(
+    'value',
+    'aggregate',
+  )
+  expect(screen.getByLabelText('Query (JSON)')).toHaveProperty(
+    'value',
+    expect.stringContaining('"$group"'),
+  )
+})

@@ -3,16 +3,10 @@ import type { Policy } from '../../api/policies'
 import type { Operation } from '../../api/requests'
 import { Alert } from '../../components/Alert'
 import { Field } from '../../components/Field'
+import { exampleText } from '../../lib/queryExamples'
 import { AskForm } from './AskForm'
+import { QueryExamples } from './QueryExamples'
 
-const examples: Record<Operation, string> = {
-  find: '{ "filter": { "status": "open" } }',
-  count: '{ "filter": {} }',
-  aggregate: '{ "pipeline": [ { "$match": {} } ] }',
-  insertMany: '{ "documents": [ { "name": "new" } ] }',
-  updateMany: '{ "filter": {}, "update": { "$set": { "status": "done" } } }',
-  deleteMany: '{ "filter": { "status": "old" } }',
-}
 const reads: Operation[] = ['find', 'count', 'aggregate']
 const writes: Operation[] = ['insertMany', 'updateMany', 'deleteMany']
 
@@ -120,14 +114,21 @@ export function QueryForm({ policy }: { policy: Policy }) {
             {...control}
             value={text}
             onChange={(e) => setText(e.target.value)}
-            placeholder={examples[operation]}
-            rows={6}
+            placeholder={exampleText(operation)}
+            rows={8}
             required
             maxLength={16000}
             spellCheck={false}
           />
         )}
       </Field>
+      <QueryExamples
+        operations={operations}
+        onUse={(operation, text) => {
+          setOperation(operation)
+          setText(text)
+        }}
+      />
       {badJSON && <Alert>The query is not a JSON object.</Alert>}
     </AskForm>
   )
