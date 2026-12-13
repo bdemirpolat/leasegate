@@ -25,6 +25,9 @@ jobs:
       - run: go mod verify
       - run: go vet ./...
       - run: go test -race ./...
+      # A short search for new breaking inputs, on every change and every week.
+      - run: go test -run '^$' -fuzz '^FuzzQuery$' -fuzztime 30s ./internal/service/
+      - run: go test -run '^$' -fuzz '^FuzzLocalPath$' -fuzztime 15s ./internal/api/
       - uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
         with:
           version: v2.15.0

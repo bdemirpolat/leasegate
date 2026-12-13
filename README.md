@@ -217,7 +217,8 @@ give it can read, and write if you add a write user.
 CI checks the Go and npm packages for known vulnerabilities on every change
 and once a week, and Dependabot proposes updates. Security fixes of Go and npm
 packages that are not a major step are merged automatically when all CI jobs
-pass; a person merges everything else. To report a problem, see
+pass; a person merges everything else. CI also fuzz tests the code that reads
+queries and login links. To report a problem, see
 [SECURITY.md](SECURITY.md).
 
 The design and its reasons are in [docs/design.md](docs/design.md).
