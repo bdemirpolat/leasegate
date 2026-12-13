@@ -1,0 +1,81 @@
+# leasegate with its own MongoDB and Caddy for HTTPS. Point your domain to this
+# server (ports 80 and 443), copy .env.example to .env, fill it in, then:
+#   docker compose up -d
+# The setup token is in the log: docker compose logs leasegate
+#
+# This MongoDB holds leasegate's own data, not the databases that you manage.
+# Back up its volume and LEASEGATE_SECRET_KEY, in different places.
+# With your own reverse proxy or MongoDB, run only the image.
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: "5"
+
+services:
+  leasegate:
+    image: ghcr.io/bdemirpolat/leasegate:${LEASEGATE_VERSION:-latest}
+    build: ..
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      LEASEGATE_DATABASE_URI: mongodb://root:${MONGO_PASSWORD:?set it in .env}@mongo:27017/?replicaSet=rs0&authSource=admin
+      # Only Caddy reaches port 8080, so its X-Forwarded-For can be trusted.
+      LEASEGATE_TRUSTED_PROXIES: 172.16.0.0/12,192.168.0.0/16,10.0.0.0/8
+    # The monitoring port has no HTTPS: this computer only, use an SSH tunnel.
+    ports:
+      - "127.0.0.1:9464:9464"
+    depends_on:
+      mongo:
+        condition: service_healthy
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    logging: *logging
+
+  # Gets and renews the HTTPS certificate of the domain.
+  caddy:
+    image: caddy:2.11
+    restart: unless-stopped
+    command: [caddy, reverse-proxy, --from, "${LEASEGATE_PUBLIC_URL:?set it in .env}", --to, "leasegate:8080"]
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - caddy-data:/data
+    depends_on: [leasegate]
+    logging: *logging
+
+  # A replica set with one member: leasegate needs transactions.
+  mongo:
+    image: mongo:8.0
+    restart: unless-stopped
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: root
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_PASSWORD:?set it in .env}
+    entrypoint:
+      - bash
+      - -c
+      - |
+        head -c 756 /dev/urandom | base64 > /tmp/keyfile
+        chmod 400 /tmp/keyfile && chown mongodb:mongodb /tmp/keyfile
+        exec docker-entrypoint.sh mongod --replSet rs0 --keyFile /tmp/keyfile --bind_ip_all
+    # Also starts the replica set the first time.
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          mongosh --quiet -u root -p "$$MONGO_INITDB_ROOT_PASSWORD" --eval
+          "try { rs.status().ok } catch (e) { rs.initiate({ _id: 'rs0', members: [{ _id: 0, host: 'mongo:27017' }] }).ok }"
+      interval: 5s
+      timeout: 10s
+      retries: 20
+      start_period: 10s
+    volumes:
+      - mongo-data:/data/db
+    logging: *logging
+
+volumes:
+  mongo-data:
+  caddy-data:

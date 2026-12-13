@@ -565,7 +565,9 @@ nobody approves their own request.
 - The person chooses a password and connects an authenticator app. The admin
   never knows the password.
 - Lost password or phone: an admin makes a new link, which ends all sessions of
-  the user and resets both. Nobody can do this for their own account.
+  the user and resets both. Nobody can do this for their own account. When no
+  other admin can help, `leasegate reset-login EMAIL` on the server makes the
+  link for an admin (11.6).
 - Admins can turn a user off. Sessions and temporary users end at once.
 - All of this is audited.
 
@@ -774,6 +776,7 @@ company needs only Docker and a domain.
   the binary and the CA certificates, and does not run as root.
 - A git tag `v1.2.3` builds and pushes the image from GitHub Actions, as
   `1.2.3` and `latest`. Nobody pushes images by hand.
+- The base images are pinned to digests; Dependabot updates them.
 - The repo has a ready `deploy/docker-compose.yml` with three services:
   leasegate, its metadata MongoDB (single-node replica set, not reachable from
   outside), and Caddy, which gets the HTTPS certificate for the domain.

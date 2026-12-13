@@ -80,7 +80,17 @@ func run(log *slog.Logger, level *service.LogLevel, tel *telemetry.Telemetry) er
 		}
 	}()
 
-	switch command := strings.Join(os.Args[1:], " "); command {
+	command := strings.Join(os.Args[1:], " ")
+	if email, ok := strings.CutPrefix(command, "reset-login "); ok {
+		invite, err := svc.ResetAdminLogin(ctx, email)
+		if err != nil {
+			return err
+		}
+		log.Warn("send this link to the admin. It sets a new password and authenticator app, "+
+			"works once and ends in 72 hours.", "link", invite.Link)
+		return nil
+	}
+	switch command {
 	case "":
 		return serve(ctx, cfg, box, svc, log)
 	case "change-key":
@@ -94,7 +104,7 @@ func run(log *slog.Logger, level *service.LogLevel, tel *telemetry.Telemetry) er
 			"It can only change the client ID and secret of an identity provider.", "repair_token", token)
 		return nil
 	default:
-		return fmt.Errorf("unknown command %q; known: change-key, health, repair-idp, or no command to run the server", command)
+		return fmt.Errorf("unknown command %q; known: change-key, health, repair-idp, reset-login EMAIL, or no command to run the server", command)
 	}
 }
 

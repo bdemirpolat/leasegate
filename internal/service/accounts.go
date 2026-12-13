@@ -392,8 +392,31 @@ func (s *Service) ResetLogin(ctx context.Context, actor model.User, id string) (
 	if err != nil {
 		return Invite{}, err
 	}
+	return s.resetLogin(ctx, user, byUser(actor, model.ActionLoginReset))
+}
+
+// ResetAdminLogin is a server command for an admin who lost their password or
+// phone, when no other admin can help (design 11.6).
+func (s *Service) ResetAdminLogin(ctx context.Context, email string) (Invite, error) {
+	if err := s.passwordLoginOn(ctx); err != nil {
+		return Invite{}, err
+	}
+	var user model.User
+	err := s.db.Collection(model.UserCollection).FindOne(ctx, bson.D{{Key: "idp_id", Value: model.LocalIDP},
+		{Key: "subject", Value: strings.ToLower(email)}, {Key: "is_admin", Value: true}}).Decode(&user)
+	if errors.Is(err, mongo.ErrNoDocuments) {
+		return Invite{}, errNoSuchAdmin
+	}
+	if err != nil {
+		return Invite{}, fmt.Errorf("read admin: %w", err)
+	}
+	return s.resetLogin(ctx, user, model.AuditEvent{Actor: model.ActorSystem, Action: model.ActionLoginReset})
+}
+
+// resetLogin replaces the password and app of an account with a new link.
+func (s *Service) resetLogin(ctx context.Context, user model.User, event model.AuditEvent) (Invite, error) {
 	account, invite := s.newInvite()
-	err = s.inTx(ctx, func(ctx context.Context) error {
+	err := s.inTx(ctx, func(ctx context.Context) error {
 		_, err := s.db.Collection(model.PasswordCollection).UpdateOne(ctx, bson.D{{Key: "_id", Value: user.ID}},
 			bson.D{
 				{Key: "$set", Value: bson.D{{Key: "invite_hash", Value: account.InviteHash}, {Key: "invite_expires", Value: account.InviteExpires}}},
@@ -408,8 +431,7 @@ func (s *Service) ResetLogin(ctx context.Context, actor model.User, id string) (
 		if _, err := s.endLogins(ctx, bson.D{{Key: "user_id", Value: user.ID}}); err != nil {
 			return err
 		}
-		event := byUser(actor, model.ActionLoginReset)
-		event.Target, event.Details = id, userName(user)
+		event.Target, event.Details = user.ID.Hex(), userName(user)
 		return s.audit(ctx, event)
 	})
 	return invite, err

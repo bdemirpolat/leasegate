@@ -66,6 +66,8 @@ var (
 		Code: "not_authenticated", Message: "Please log in."}
 	errLoginNotAllowed = &Error{Status: http.StatusForbidden,
 		Code: "login_not_allowed", Message: "Your account is not allowed to log in here. Ask your leasegate admin."}
+	errNoSuchAdmin = &Error{Status: http.StatusNotFound,
+		Code: "no_such_admin", Message: "No admin with password login has this email."}
 	errOwnAccount = &Error{Status: http.StatusConflict,
 		Code: "own_account", Message: "You cannot do this with your own account. Ask another admin."}
 	errGroupName = &Error{Status: http.StatusBadRequest,

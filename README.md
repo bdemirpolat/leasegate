@@ -14,8 +14,8 @@ leasegate is open source (MIT) and runs on your own servers.
 Website: <https://bdemirpolat.github.io/leasegate/>
 
 > **Status: early development. Not released, not ready for production.**
-> The main flow works and is tested on MongoDB 8.0. There is no Docker image
-> yet. See [what is missing](#not-there-yet).
+> The main flow works and is tested on MongoDB 8.0. No image is published yet:
+> Docker builds it from the source. See [what is missing](#not-there-yet).
 
 ## The problem it solves
 
@@ -169,7 +169,7 @@ Good to know:
 
 ## Not there yet
 
-- Docker image and ready compose file
+- A published Docker image
 - Temporary users on MongoDB Atlas (it needs the Atlas API)
 - A ready Grafana dashboard
 - Slack, Teams and Telegram notifications
@@ -283,6 +283,31 @@ Everything else is set in the web app.
 | `LEASEGATE_MONITOR_LISTEN` | the port of the monitoring page and `/metrics`, default `127.0.0.1:9464` |
 | `LEASEGATE_LOG_LEVEL` | `info` or `debug`. If set, it wins over the web app |
 
+## Run it with Docker
+
+You need a server with Docker, and a domain that points to it (ports 80 and
+443). [`deploy/docker-compose.yml`](deploy/docker-compose.yml) starts leasegate,
+its own MongoDB and Caddy, which gets the HTTPS certificate.
+
+```sh
+git clone https://github.com/bdemirpolat/leasegate.git
+cd leasegate/deploy
+cp .env.example .env    # then fill it in
+chmod 600 .env
+docker compose up -d --build
+docker compose logs leasegate    # the setup token
+```
+
+- Back up the MongoDB volume and `LEASEGATE_SECRET_KEY`, in different places.
+- The monitoring port is open on the server itself only (`127.0.0.1:9464`).
+- Logs are limited to 50 MB for each service.
+- With your own reverse proxy or MongoDB, run only the image
+  (`docker build -t leasegate .`).
+- Server commands run inside the container, for example
+  `docker compose exec leasegate leasegate repair-idp`.
+- Tested on one computer with a local certificate. Not yet tested with a real
+  domain.
+
 ## Try it on your computer
 
 Needs Go, Node.js 24 and Docker.
@@ -325,6 +350,9 @@ It sends `/api` calls to the Go server.
   [docs/log-events.md](docs/log-events.md).
 - **Nobody can log in** (for example an expired client secret): run
   `leasegate repair-idp` on the server and follow the line it prints.
+- **The only admin lost the password or phone** (password login): run
+  `leasegate reset-login admin@example.com` on the server. It prints a one-time
+  link.
 
 ### Monitoring
 

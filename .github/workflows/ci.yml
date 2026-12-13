@@ -110,10 +110,25 @@ jobs:
       - run: go build -o /tmp/leasegate ./cmd/leasegate
         working-directory: .
 
+  # The image builds, and only .env and `docker compose up` are needed.
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: |
+          printf 'MONGO_PASSWORD=%s\nLEASEGATE_SECRET_KEY=%s\nLEASEGATE_PUBLIC_URL=https://localhost\n' \
+            "$(openssl rand -hex 24)" "$(openssl rand -base64 32)" > .env
+          docker compose up -d --build --wait
+          # Caddy signs the certificate of localhost itself, hence --insecure.
+          curl --insecure --fail --silent --show-error --retry 5 --retry-all-errors https://localhost/api/setup
+        working-directory: deploy
+
   # Merges a Dependabot security fix after every other job passed. All other
   # pull requests wait for a person.
   automerge:
-    needs: [go, vulnerabilities, integration, clusters, web]
+    needs: [go, vulnerabilities, integration, clusters, web, image]
     if: github.event.pull_request.user.login == 'dependabot[bot]' && github.actor == 'dependabot[bot]'
     runs-on: ubuntu-latest
     permissions:

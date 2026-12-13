@@ -1,0 +1,10 @@
+# Secrets and local files never go into a build.
+**/.env
+.dev-secret-key
+.claude
+AGENTS.md
+CLAUDE.md
+docs/PLAN.md
+**/node_modules
+web/dist/*
+!web/dist/.gitkeep

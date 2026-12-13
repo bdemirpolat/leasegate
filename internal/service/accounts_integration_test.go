@@ -96,6 +96,24 @@ func TestPasswordLogin(t *testing.T) {
 		t.Fatalf("admin login error = %v", err)
 	}
 
+	// The only admin lost the phone. Nobody can reset their own account, so a
+	// server command makes the link.
+	if _, err := svc.ResetLogin(ctx, admin, admin.ID.Hex()); !errors.Is(err, errOwnAccount) {
+		t.Fatalf("resetting the own account: error = %v", err)
+	}
+	if _, err := svc.ResetAdminLogin(ctx, "nobody@example.com"); !errors.Is(err, errNoSuchAdmin) {
+		t.Fatalf("ResetAdminLogin(unknown) error = %v", err)
+	}
+	link, err := svc.ResetAdminLogin(ctx, "ADMIN@example.com")
+	if err != nil {
+		t.Fatalf("ResetAdminLogin() error = %v", err)
+	}
+	if _, err := svc.UserBySession(ctx, session.Token); !errors.Is(err, ErrNotAuthenticated) {
+		t.Fatalf("session after ResetAdminLogin(): error = %v", err)
+	}
+	mustFail("admin@example.com", "a much better password", code(adminApp))
+	adminApp, session = accept(linkToken(link), "a much better password")
+
 	invite, err := svc.InviteUser(ctx, admin, InviteUserInput{Email: "dev@example.com", Name: "Dev"})
 	if err != nil {
 		t.Fatalf("InviteUser() error = %v", err)
@@ -107,6 +125,9 @@ func TestPasswordLogin(t *testing.T) {
 	dev := userOf(devSession)
 	if dev.IsAdmin {
 		t.Fatal("an invited person must not be admin")
+	}
+	if _, err := svc.ResetAdminLogin(ctx, dev.Email); !errors.Is(err, errNoSuchAdmin) {
+		t.Fatalf("ResetAdminLogin(not an admin) error = %v", err)
 	}
 	if _, err := svc.InviteUser(ctx, dev, InviteUserInput{Email: "x@example.com", Name: "X"}); !errors.Is(err, errForbidden) {
 		t.Fatalf("invite by a normal user: error = %v", err)
