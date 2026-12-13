@@ -1,0 +1,103 @@
+# Everything with one command, to use leasegate on this computer:
+#   docker compose up -d
+#   docker compose logs setup     # email and password of the first login
+# Then open http://localhost:8080. Nothing to fill in: the secrets are made on
+# the first start and kept in a volume.
+#
+# For a server with a domain and HTTPS use ../docker-compose.yml.
+# "docker compose down" keeps your data. With "-v" it is deleted, with the key.
+name: leasegate
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: "5"
+
+services:
+  # Runs once before the others: makes the secrets that do not exist yet.
+  setup:
+    image: mongo:8.0
+    network_mode: none
+    entrypoint: [bash, -c]
+    command:
+      - |
+        set -eu
+        cd /secrets
+        [ -s secret_key ] || head -c 32 /dev/urandom | base64 > secret_key
+        [ -s admin_password ] || head -c 18 /dev/urandom | base64 | tr '+/' 'xy' > admin_password
+        chown 65532:65532 secret_key admin_password
+        chmod 400 secret_key admin_password
+        echo "First login: $$EMAIL with the password $$(cat admin_password)"
+        echo "You must change it there. After that this password is of no use."
+    environment:
+      EMAIL: ${LEASEGATE_ADMIN_EMAIL:-admin@example.com}
+    volumes:
+      - secrets:/secrets
+    logging: *logging
+
+  leasegate:
+    image: bdemirpolat/leasegate:${LEASEGATE_VERSION:-latest}
+    restart: unless-stopped
+    environment:
+      LEASEGATE_DATABASE_URI: mongodb://root:leasegate@mongo:27017/?replicaSet=rs0&authSource=admin
+      LEASEGATE_SECRET_KEY_FILE: /secrets/secret_key
+      LEASEGATE_PUBLIC_URL: ${LEASEGATE_PUBLIC_URL:-http://localhost:${LEASEGATE_PORT:-8080}}
+      LEASEGATE_PASSWORD_LOGIN: "true"
+      LEASEGATE_ADMIN_EMAIL: ${LEASEGATE_ADMIN_EMAIL:-admin@example.com}
+      LEASEGATE_ADMIN_PASSWORD_FILE: /secrets/admin_password
+    volumes:
+      - secrets:/secrets:ro
+    ports:
+      - "127.0.0.1:${LEASEGATE_PORT:-8080}:8080"
+      - "127.0.0.1:${LEASEGATE_MONITOR_PORT:-9464}:9464"
+    networks: [default, database]
+    depends_on:
+      setup:
+        condition: service_completed_successfully
+      mongo:
+        condition: service_healthy
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    logging: *logging
+
+  # leasegate's own data. A replica set with one member: it needs transactions.
+  # Only leasegate reaches it (no published port, a network without a way out),
+  # so this password protects nothing and is fixed.
+  mongo:
+    image: mongo:8.0
+    restart: unless-stopped
+    networks: [database]
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: root
+      MONGO_INITDB_ROOT_PASSWORD: leasegate
+    entrypoint:
+      - bash
+      - -c
+      - |
+        head -c 756 /dev/urandom | base64 > /tmp/keyfile
+        chmod 400 /tmp/keyfile && chown mongodb:mongodb /tmp/keyfile
+        exec docker-entrypoint.sh mongod --replSet rs0 --keyFile /tmp/keyfile --bind_ip_all
+    # Also starts the replica set the first time.
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          mongosh --quiet -u root -p leasegate --eval
+          "try { rs.status().ok } catch (e) { rs.initiate({ _id: 'rs0', members: [{ _id: 0, host: 'mongo:27017' }] }).ok }"
+      interval: 5s
+      timeout: 10s
+      retries: 20
+      start_period: 10s
+    volumes:
+      - mongo-data:/data/db
+    logging: *logging
+
+networks:
+  database:
+    internal: true
+
+volumes:
+  mongo-data:
+  secrets:

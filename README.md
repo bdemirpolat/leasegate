@@ -13,9 +13,48 @@ leasegate is open source (MIT) and runs on your own servers.
 
 Website: <https://bdemirpolat.github.io/leasegate/>
 
-> **Status: early development (v0.1.0). Not ready for production.**
+> **Status: early development (v0.2.0). Not ready for production.**
 > The main flow works and is tested on MongoDB 8.0.
 > See [what is missing](#not-there-yet).
+
+## Install
+
+Choose one. All use the image `bdemirpolat/leasegate` (also
+`ghcr.io/bdemirpolat/leasegate`), for amd64 and arm64.
+
+### 1. Docker Compose, everything included
+
+leasegate and its own MongoDB with one command. Nothing to fill in.
+
+```sh
+curl -fsSLO https://raw.githubusercontent.com/bdemirpolat/leasegate/master/deploy/quickstart/docker-compose.yml
+docker compose up -d
+docker compose logs setup    # email and password of the first login
+```
+
+Open <http://localhost:8080>.
+[Full guide, also for a server with a domain and HTTPS](docs/install/docker-compose.md).
+
+### 2. Your own MongoDB
+
+Run only leasegate, and keep its data in your MongoDB or Atlas: a replica set
+or sharded cluster, with a user that has `readWrite` on one database.
+
+```sh
+docker run -d --name leasegate --env-file leasegate.env \
+  -p 127.0.0.1:8080:8080 bdemirpolat/leasegate:latest
+```
+
+[Full guide, with the settings file](docs/install/own-mongodb.md).
+
+### 3. Let your coding agent do it
+
+Give it this. It asks you the questions first, then installs.
+
+```text
+Read https://raw.githubusercontent.com/bdemirpolat/leasegate/master/docs/install/agent.md
+and follow it to install leasegate in my stack.
+```
 
 ## The problem it solves
 
@@ -281,33 +320,6 @@ Everything else is set in the web app.
 | `LEASEGATE_ADMIN_EMAIL`, `LEASEGATE_ADMIN_PASSWORD` or `_FILE` | the first admin with password login. They change the password at the first login. Remove them after setup |
 | `LEASEGATE_MONITOR_LISTEN` | the port of the monitoring page and `/metrics`, default `127.0.0.1:9464` |
 | `LEASEGATE_LOG_LEVEL` | `info` or `debug`. If set, it wins over the web app |
-
-## Run it with Docker
-
-You need a server with Docker, and a domain that points to it (ports 80 and
-443). [`deploy/docker-compose.yml`](deploy/docker-compose.yml) starts leasegate,
-its own MongoDB and Caddy, which gets the HTTPS certificate. The image is
-`ghcr.io/bdemirpolat/leasegate`, for amd64 and arm64. It is on Docker Hub too:
-`bdemirpolat/leasegate`.
-
-```sh
-git clone https://github.com/bdemirpolat/leasegate.git
-cd leasegate/deploy
-cp .env.example .env    # then fill it in
-chmod 600 .env
-docker compose up -d
-docker compose logs leasegate    # the setup token
-```
-
-- Back up the MongoDB volume and `LEASEGATE_SECRET_KEY`, in different places.
-- The monitoring port is open on the server itself only (`127.0.0.1:9464`).
-- Logs are limited to 50 MB for each service.
-- With your own reverse proxy or MongoDB, run only the image.
-- To build it from the source instead: `docker compose up -d --build`.
-- Server commands run inside the container, for example
-  `docker compose exec leasegate leasegate repair-idp`.
-- Tested on one computer with a local certificate. Not yet tested with a real
-  domain.
 
 ## Try it on your computer
 

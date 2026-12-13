@@ -40,7 +40,7 @@ updates:
         update-types: [minor, patch]
   # The MongoDB and Dex images of the tests.
   - package-ecosystem: docker-compose
-    directories: [/, /deploy]
+    directories: [/, /deploy, /deploy/quickstart]
     schedule:
       interval: weekly
     cooldown:

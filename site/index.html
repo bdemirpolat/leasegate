@@ -14,6 +14,7 @@
     <header class="wrap top">
       <a class="brand" href="./">leasegate</a>
       <nav aria-label="Main">
+        <a href="#install">Install</a>
         <a href="#how">How it works</a>
         <a href="#agents">Agents</a>
         <a href="#features">Features</a>
@@ -24,7 +25,7 @@
 
     <main>
       <section class="wrap hero">
-        <p class="badge">Early development - v0.1.0</p>
+        <p class="badge">Early development - v0.2.0</p>
         <h1>Temporary database access for MongoDB</h1>
         <div class="story">
           <iframe
@@ -38,11 +39,58 @@
           the time is over. Open source, runs on your own servers.
         </p>
         <p class="actions">
-          <a class="button" href="https://github.com/bdemirpolat/leasegate#readme"
-            >Read the docs</a
-          >
+          <a class="button" href="#install">Install</a>
           <a class="button secondary" href="#how">See how it works</a>
         </p>
+      </section>
+
+      <section class="wrap" id="install">
+        <h2>Install</h2>
+        <p>Choose one. You need Docker.</p>
+        <ul class="grid install">
+          <li>
+            <h3>Everything included</h3>
+            <p>leasegate and its own MongoDB. Nothing to fill in.</p>
+            <pre><code>curl -fsSLO https://raw.githubusercontent.com/bdemirpolat/leasegate/master/deploy/quickstart/docker-compose.yml
+docker compose up -d
+docker compose logs setup</code></pre>
+            <p>
+              The last command shows your first login. Then open
+              <code>http://localhost:8080</code>.
+              <a
+                href="https://github.com/bdemirpolat/leasegate/blob/master/docs/install/docker-compose.md"
+                >Docker Compose guide</a
+              >
+            </p>
+          </li>
+          <li>
+            <h3>Your own MongoDB</h3>
+            <p>Only leasegate. Its data goes to your replica set or Atlas.</p>
+            <pre><code>docker run -d --name leasegate \
+  --env-file leasegate.env \
+  -p 127.0.0.1:8080:8080 \
+  bdemirpolat/leasegate:latest</code></pre>
+            <p>
+              <code>leasegate.env</code> holds the connection string and a secret
+              key.
+              <a
+                href="https://github.com/bdemirpolat/leasegate/blob/master/docs/install/own-mongodb.md"
+                >Own MongoDB guide</a
+              >
+            </p>
+          </li>
+          <li>
+            <h3>Ask your agent</h3>
+            <p>It asks you which setup you want, then installs it.</p>
+            <pre><code>Read https://raw.githubusercontent.com/bdemirpolat/leasegate/master/docs/install/agent.md and follow it to install leasegate in my stack.</code></pre>
+            <p>
+              <a
+                href="https://github.com/bdemirpolat/leasegate/blob/master/docs/install/agent.md"
+                >Agent guide</a
+              >
+            </p>
+          </li>
+        </ul>
       </section>
 
       <section class="wrap" id="how">

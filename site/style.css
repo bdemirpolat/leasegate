@@ -172,6 +172,26 @@ h1 {
   }
 }
 
+/* Commands wrap inside their card: no sideways scrolling on a phone. */
+.install {
+  grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr));
+}
+
+pre {
+  margin: 0.75rem 0;
+  padding: 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 0.375rem;
+  background: var(--bg);
+  font-size: 0.8125rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+code {
+  overflow-wrap: anywhere;
+}
+
 .list {
   padding-left: 1.25rem;
 }

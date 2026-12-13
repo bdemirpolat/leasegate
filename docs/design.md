@@ -786,6 +786,11 @@ company needs only Docker and a domain.
   `.env` file, points the domain to the server, and runs
   `docker compose up -d`. The setup token is in `docker compose logs`.
 - A company that already has a MongoDB or a reverse proxy runs only the image.
+- `deploy/quickstart/docker-compose.yml` is for one computer, with nothing to
+  fill in: leasegate and its MongoDB, password login, the secret key and the
+  first password made on the first start. No Caddy and no domain.
+- `docs/install/` has one guide for each way, and one for coding agents that
+  install it: they ask the developer first.
 - The docs say: back up the metadata database and the secret key. Without the
   key, the stored cluster credentials and secrets cannot be read.
 

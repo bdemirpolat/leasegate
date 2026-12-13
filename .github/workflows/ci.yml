@@ -110,7 +110,7 @@ jobs:
       - run: go build -o /tmp/leasegate ./cmd/leasegate
         working-directory: .
 
-  # The image builds, and only .env and `docker compose up` are needed.
+  # The image builds, and both compose setups start from nothing.
   image:
     runs-on: ubuntu-latest
     steps:
@@ -123,6 +123,12 @@ jobs:
           docker compose up -d --build --wait
           # Caddy signs the certificate of localhost itself, hence --insecure.
           curl --insecure --fail --silent --show-error --retry 5 --retry-all-errors https://localhost/api/setup
+          docker compose down
+          # The one-command setup, with the image built here.
+          docker tag ghcr.io/bdemirpolat/leasegate:latest bdemirpolat/leasegate:latest
+          cd quickstart
+          docker compose up -d --wait mongo leasegate
+          curl --fail --silent --show-error --retry 5 --retry-all-errors http://localhost:8080/api/setup
         working-directory: deploy
 
   # Merges a Dependabot security fix after every other job passed. All other
