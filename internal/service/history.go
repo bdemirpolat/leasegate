@@ -16,9 +16,8 @@ const historyPage = 100
 // Profile is the logged-in user, as GET /api/me answers.
 type Profile struct {
 	Me
-	IsOwner       bool   `json:"is_owner"`
-	CanSeeHistory bool   `json:"can_see_history"`
-	TimeZone      string `json:"time_zone"` // the web app shows times in it
+	IsOwner       bool `json:"is_owner"`
+	CanSeeHistory bool `json:"can_see_history"`
 }
 
 // Profile returns the user with what the web app must know to show pages.
@@ -28,8 +27,7 @@ func (s *Service) Profile(ctx context.Context, actor model.User) (Profile, error
 		return Profile{}, err
 	}
 	all, clusters := v.historyScope()
-	zone, err := s.timeZone(ctx)
-	return Profile{Me: MeOf(actor), IsOwner: v.owner, CanSeeHistory: all || len(clusters) > 0, TimeZone: zone}, err
+	return Profile{Me: MeOf(actor), IsOwner: v.owner, CanSeeHistory: all || len(clusters) > 0}, nil
 }
 
 // historyScope is what history the viewer sees: all of it, or only that of the

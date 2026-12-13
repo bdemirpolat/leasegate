@@ -34,7 +34,14 @@ func main() {
 		version = info.Main.Version
 	}
 	tel, telErr := telemetry.New(version)
-	log := slog.New(api.NewLogHandler(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: level})))
+	log := slog.New(api.NewLogHandler(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: level,
+		// Times are written in the time zone an admin chose.
+		ReplaceAttr: func(_ []string, a slog.Attr) slog.Attr {
+			if a.Value.Kind() == slog.KindTime {
+				a.Value = slog.TimeValue(a.Value.Time().In(level.Zone()))
+			}
+			return a
+		}})))
 	if telErr != nil {
 		log.Error("server stopped", "error", telErr)
 		os.Exit(1)

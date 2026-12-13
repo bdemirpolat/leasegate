@@ -64,7 +64,7 @@ func (s *Service) TakeAccess(ctx context.Context, actor model.User, id string) (
 // giveAccess saves the grant of an approved request and creates its user.
 func (s *Service) giveAccess(ctx context.Context, actor model.User, req model.Request, cluster *target.Cluster) (Credentials, error) {
 	grant := newGrant(req, s.now().Add(time.Duration(req.Minutes)*time.Minute), model.StatusExpired)
-	if err := s.activate(ctx, actor, req, grant, grantDetails(grant)); err != nil {
+	if err := s.activate(ctx, actor, req, grant, grantDetails(grant, s.Zone())); err != nil {
 		return Credentials{}, err
 	}
 	return s.createUser(ctx, req, grant, cluster, func(ctx context.Context) error { return s.undoGrant(ctx, actor, req, grant) })
@@ -77,8 +77,8 @@ func newGrant(req model.Request, expiresAt time.Time, endStatus string) model.Gr
 	return grant
 }
 
-func grantDetails(g model.Grant) string {
-	return g.Username + " until " + g.ExpiresAt.UTC().Format(time.RFC3339)
+func grantDetails(g model.Grant, zone *time.Location) string {
+	return g.Username + " until " + g.ExpiresAt.In(zone).Format(time.RFC3339)
 }
 
 // insertGrant saves a grant before its user exists, so the job removes it also
@@ -144,7 +144,7 @@ func (s *Service) openWindow(ctx context.Context, actor model.User, req model.Re
 		}
 		grant := newGrant(req, s.now().Add(time.Duration(req.Minutes)*time.Minute), model.StatusExpired)
 		grant.NoUser = true
-		err := s.activate(ctx, actor, req, grant, "queries until "+grant.ExpiresAt.UTC().Format(time.RFC3339))
+		err := s.activate(ctx, actor, req, grant, "queries until "+grant.ExpiresAt.In(s.Zone()).Format(time.RFC3339))
 		if err != nil {
 			return req, err
 		}
@@ -220,7 +220,7 @@ func (s *Service) replaceAccess(ctx context.Context, actor model.User, req model
 			return err
 		}
 		event := requestEvent(byUser(actor, model.ActionGrantReplaced), req)
-		event.Details = grantDetails(grant)
+		event.Details = grantDetails(grant, s.Zone())
 		return s.audit(ctx, event)
 	})
 	if err != nil {

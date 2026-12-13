@@ -33,6 +33,8 @@ export type SystemSettings = {
   debug_until: string | null
   /** LEASEGATE_LOG_LEVEL, or ''. When set it wins over debug mode. */
   log_level_env: 'info' | 'debug' | ''
+  /** The zone the server writes dates in. */
+  time_zone: string
 }
 
 export const settingsKeys = {

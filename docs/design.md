@@ -579,9 +579,12 @@ audit log). It says "had access to": leasegate does not see what a temporary
 user did. The server adds up the numbers and returns at most 200 lines of
 access and 30 decisions.
 
-**Time zone.** An admin chooses the zone the web app shows times in, for
-everybody, with its name (like "GMT+3"). Default UTC. Data and logs stay in
-UTC.
+**Time zones.** Data is stored in UTC. The web app shows each user the times
+in their own browser's zone. An admin chooses the zone the **server** writes
+dates in: log lines, the monitoring page and dates inside audit details, always
+with the offset (like `+03:00`). Default UTC. Lines a server writes while it
+starts are still in UTC. Each server reads a change within
+15 seconds.
 
 ### 4.10 Owner (built, decided 2026-12-13)
 

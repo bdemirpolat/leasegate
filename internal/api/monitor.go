@@ -43,7 +43,7 @@ func NewMonitorHandler(svc *service.Service) http.Handler {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'")
 		// Best effort: the reader may be gone.
-		_ = monitorPage.Execute(w, statusPage{Snapshot: snapshot, DatabaseUp: svc.Ping(r.Context()) == nil, Now: time.Now().UTC()})
+		_ = monitorPage.Execute(w, statusPage{Snapshot: snapshot, DatabaseUp: svc.Ping(r.Context()) == nil, Now: time.Now().In(svc.Zone())})
 	})
 	return mux
 }
@@ -104,7 +104,7 @@ td { overflow-wrap: anywhere; }
 </head>
 <body>
 <h1>leasegate monitoring</h1>
-<p>This server only, since it started. Refreshes every 10 seconds. {{.Now.Format "2006-01-02 15:04:05"}} UTC</p>
+<p>This server only, since it started. Refreshes every 10 seconds. {{.Now.Format "2006-01-02 15:04:05 -07:00"}}</p>
 
 <h2>Health</h2>
 <table class="facts">

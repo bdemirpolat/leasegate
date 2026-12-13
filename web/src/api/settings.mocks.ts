@@ -55,13 +55,12 @@ export function systemHandlers() {
     listen: ':8080',
     debug_until: null,
     log_level_env: '',
+    time_zone: 'UTC',
   }
   const handlers = [
     http.get('/api/settings/system', () => HttpResponse.json(settings)),
     http.get('/api/settings/results', () => HttpResponse.json({ minutes: 30 })),
-    http.get('/api/me', () =>
-      HttpResponse.json({ is_owner: true, time_zone: 'UTC' }),
-    ),
+    http.get('/api/me', () => HttpResponse.json({ is_owner: true })),
     http.get('/api/settings/history', () =>
       HttpResponse.json({ groups: [], users: [] }),
     ),

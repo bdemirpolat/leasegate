@@ -15,7 +15,7 @@ leasegate is open source (MIT) and runs on your own servers.
 
 Website: <https://bdemirpolat.github.io/leasegate/>
 
-> **Status: early development (v0.4.0). Not ready for production.**
+> **Status: early development (v0.5.0). Not ready for production.**
 > The main flow works and is tested on MongoDB 8.0.
 > See [what is missing](#not-there-yet).
 
@@ -241,7 +241,8 @@ Good to know:
   people the owner chooses, see History and Activity. Database managers see
   those of their databases. Other admins cannot take the owner's place, and
   the owner can hand the role to another admin.
-- **Time zone:** an admin chooses the zone times are shown in. Default UTC.
+- **Time zones:** everybody sees times in their own browser's zone. An admin
+  chooses the zone the server writes dates in, such as in logs. Default UTC.
 - **For operators:** health checks, JSON logs, debug mode from the web app, a
   monitoring page, Prometheus metrics and OpenTelemetry.
 

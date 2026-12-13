@@ -1,43 +1,19 @@
-const formatter = (timeZone: string) =>
-  new Intl.DateTimeFormat(undefined, {
-    year: 'numeric',
-    month: 'short',
-    day: 'numeric',
-    hour: 'numeric',
-    minute: '2-digit',
-    timeZoneName: 'short',
-    timeZone,
-  })
+const short = new Intl.DateTimeFormat(undefined, {
+  dateStyle: 'medium',
+  timeStyle: 'short',
+})
 
-let short = formatter('UTC')
-
-/** The zone an admin chose, for every time on screen. */
-export function setTimeZone(zone: string) {
-  try {
-    short = formatter(zone)
-    hour = hourFormatter(zone)
-  } catch {
-    short = formatter('UTC') // a zone this browser does not know
-    hour = hourFormatter('UTC')
-  }
-}
-
-/** A date and time in leasegate's time zone, with its name. */
+/** A date and time in the user's time zone. */
 export function formatTime(iso: string): string {
   return short.format(new Date(iso))
 }
 
-let hour = hourFormatter('UTC')
+const hour = new Intl.DateTimeFormat(undefined, {
+  hour: '2-digit',
+  minute: '2-digit',
+})
 
-function hourFormatter(timeZone: string) {
-  return new Intl.DateTimeFormat(undefined, {
-    hour: '2-digit',
-    minute: '2-digit',
-    timeZone,
-  })
-}
-
-/** Only the time of day, in leasegate's time zone. */
+/** Only the time of day, in the user's time zone. */
 export function formatHour(iso: string): string {
   return hour.format(new Date(iso))
 }

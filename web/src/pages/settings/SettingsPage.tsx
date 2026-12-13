@@ -16,7 +16,6 @@ export function SettingsPage({ address }: { address: string }) {
   return (
     <Page title="Settings" narrow>
       <EmailSection address={address} />
-      <TimeZoneSection />
       <ResultsSection />
       <HistorySection />
       <MonitoringSection />
@@ -24,6 +23,7 @@ export function SettingsPage({ address }: { address: string }) {
       <Loaded query={system}>
         {(data) => (
           <>
+            <TimeZoneSection saved={data.time_zone} />
             <LogsSection settings={data} />
             <AboutSection settings={data} />
           </>

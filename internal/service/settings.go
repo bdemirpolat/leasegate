@@ -22,6 +22,15 @@ type LogLevel struct {
 	env   atomic.Pointer[slog.Level]
 	until atomic.Int64 // unix nanoseconds: debug before this time
 	debug atomic.Bool  // what the log last said about debug mode
+	zone  atomic.Pointer[time.Location]
+}
+
+// Zone is the time zone the server writes dates in. The zero value is UTC.
+func (l *LogLevel) Zone() *time.Location {
+	if zone := l.zone.Load(); zone != nil {
+		return zone
+	}
+	return time.UTC
 }
 
 // Force sets the level of LEASEGATE_LOG_LEVEL. nil means it is not set.
@@ -50,6 +59,8 @@ type SystemSettings struct {
 	DebugUntil *time.Time `json:"debug_until"`
 	// LogLevelEnv is LEASEGATE_LOG_LEVEL, or "". When set it wins.
 	LogLevelEnv string `json:"log_level_env"`
+	// TimeZone is the zone the server writes dates in.
+	TimeZone string `json:"time_zone"`
 }
 
 // GetSystemSettings returns the read-only values and the debug mode.
@@ -61,7 +72,11 @@ func (s *Service) GetSystemSettings(ctx context.Context, actor model.User) (Syst
 	if err != nil {
 		return SystemSettings{}, err
 	}
-	res := SystemSettings{Version: "unknown", PublicURL: s.publicURL, Listen: s.listen}
+	zone, err := s.timeZone(ctx)
+	if err != nil {
+		return SystemSettings{}, err
+	}
+	res := SystemSettings{Version: "unknown", PublicURL: s.publicURL, Listen: s.listen, TimeZone: zone}
 	if info, ok := debug.ReadBuildInfo(); ok {
 		res.Version = info.Main.Version
 	}
@@ -103,8 +118,9 @@ type SaveTimeZoneInput struct {
 	TimeZone string `json:"time_zone" validate:"required,max=64"`
 }
 
-// SaveTimeZone changes the zone the web app shows times in. Everything is
-// stored and logged in UTC.
+// SaveTimeZone changes the zone the server writes dates in: logs, the
+// monitoring page and dates inside texts. Data is stored in UTC, and the web
+// app shows each user the zone of their browser.
 func (s *Service) SaveTimeZone(ctx context.Context, actor model.User, in SaveTimeZoneInput) error {
 	if !actor.IsAdmin {
 		return errForbidden
@@ -115,7 +131,10 @@ func (s *Service) SaveTimeZone(ctx context.Context, actor model.User, in SaveTim
 	}
 	event := byUser(actor, model.ActionTimeZone)
 	event.Details = in.TimeZone
-	return s.saveSetting(ctx, model.TimeZoneID, model.TimeZone{ID: model.TimeZoneID, Name: in.TimeZone}, event)
+	if err := s.saveSetting(ctx, model.TimeZoneID, model.TimeZone{ID: model.TimeZoneID, Name: in.TimeZone}, event); err != nil {
+		return err
+	}
+	return s.applyTimeZone(ctx) // the other servers read it soon
 }
 
 func (s *Service) timeZone(ctx context.Context) (string, error) {
@@ -126,9 +145,28 @@ func (s *Service) timeZone(ctx context.Context) (string, error) {
 	return doc.Name, nil
 }
 
+// Zone is the time zone the server writes dates in.
+func (s *Service) Zone() *time.Location { return s.level.Zone() }
+
+func (s *Service) applyTimeZone(ctx context.Context) error {
+	name, err := s.timeZone(ctx)
+	if err != nil {
+		return err
+	}
+	zone, err := time.LoadLocation(name)
+	if err != nil {
+		return fmt.Errorf("load time zone %s: %w", name, err)
+	}
+	s.level.zone.Store(zone)
+	return nil
+}
+
 // readSettings takes over changes that another server saved. When the database
 // does not answer, the last values stay.
 func (s *Service) readSettings(ctx context.Context) error {
+	if err := s.applyTimeZone(ctx); err != nil {
+		return err
+	}
 	doc, err := s.debugSetting(ctx)
 	if err != nil {
 		return err
@@ -158,7 +196,7 @@ func (s *Service) applyDebug(ctx context.Context, until time.Time) {
 		return
 	}
 	if on {
-		s.log.InfoContext(ctx, "debug mode is on", "until", until.UTC())
+		s.log.InfoContext(ctx, "debug mode is on", "until", until)
 	} else {
 		s.log.InfoContext(ctx, "debug mode is off")
 	}

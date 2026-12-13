@@ -1,5 +1,4 @@
 import { useState } from 'react'
-import { useMe } from '../../api/auth'
 import { useSaveTimeZone } from '../../api/settings'
 import { Alert } from '../../components/Alert'
 import { Button } from '../../components/Button'
@@ -11,17 +10,17 @@ import { Status } from '../../components/Status'
 
 const zones = ['UTC', ...Intl.supportedValuesOf('timeZone')]
 
-/** The zone that everybody sees times in. */
-export function TimeZoneSection() {
-  const saved = useMe().data?.time_zone ?? 'UTC'
+/** The zone the server writes dates in. */
+export function TimeZoneSection({ saved }: { saved: string }) {
   const save = useSaveTimeZone()
   const [zone, setZone] = useState(saved)
   return (
     <Panel>
       <h2>Time zone</h2>
       <InfoBox>
-        Everybody sees times in this zone. Data and logs are always saved in
-        UTC.
+        The server writes dates in this zone: its logs, the monitoring page and
+        dates inside the audit log. In the web app everybody sees times in the
+        zone of their own browser. Data is always stored in UTC.
       </InfoBox>
       <Form onSubmit={() => save.mutate(zone)}>
         <Field label="Time zone">

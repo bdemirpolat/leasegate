@@ -67,8 +67,7 @@ export function Layout({ me, manages }: Props) {
         </nav>
       </header>
       {logout.error && <Alert>{logout.error.message}</Alert>}
-      {/* A new time zone draws the page again. */}
-      <Outlet key={me.time_zone} />
+      <Outlet />
     </>
   )
 }

@@ -55,17 +55,21 @@ func TestHistory(t *testing.T) {
 	}
 	c.clock = c.clock.Add(-25 * time.Hour)
 
-	// The time zone, for everybody.
+	// The server writes dates in the admin's time zone.
 	c.want(c.SaveTimeZone(ctx, c.dev, SaveTimeZoneInput{TimeZone: "Europe/Istanbul"}), errForbidden)
 	for _, bad := range []string{"Local", "Mars/Base"} {
 		c.want(c.SaveTimeZone(ctx, c.admin, SaveTimeZoneInput{TimeZone: bad}), errTimeZone)
 	}
-	if me, err := c.Profile(ctx, c.dev); err != nil || me.TimeZone != "UTC" {
-		t.Fatalf("default time zone = %q, %v", me.TimeZone, err)
+	if zone := c.Zone().String(); zone != "UTC" {
+		t.Fatalf("default time zone = %s", zone)
 	}
 	c.want(c.SaveTimeZone(ctx, c.admin, SaveTimeZoneInput{TimeZone: "Europe/Istanbul"}), nil)
-	if me, err := c.Profile(ctx, c.dev); err != nil || me.TimeZone != "Europe/Istanbul" {
-		t.Fatalf("time zone = %q, %v", me.TimeZone, err)
+	if settings, err := c.GetSystemSettings(ctx, c.admin); err != nil || settings.TimeZone != "Europe/Istanbul" {
+		t.Fatalf("time zone = %q, %v", settings.TimeZone, err)
+	}
+	expires := grantDetails(model.Grant{Username: "u", ExpiresAt: time.Date(2026, 1, 1, 9, 0, 0, 0, time.UTC)}, c.Zone())
+	if expires != "u until 2026-01-01T12:00:00+03:00" {
+		t.Fatalf("date in a text = %q", expires)
 	}
 
 	// Only the owner, until they choose others.

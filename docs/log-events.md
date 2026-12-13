@@ -6,6 +6,9 @@ this table.
 
 ## Start and stop
 
+Times are in the time zone set in Settings (default UTC), with their offset.
+The first lines of a start are in UTC.
+
 | Event | Level | Why |
 |---|---|---|
 | `server stopped` (bad config, database not reachable, port in use) | Error | the server cannot run, exit code 1 |
