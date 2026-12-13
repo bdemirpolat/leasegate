@@ -287,7 +287,8 @@ Everything else is set in the web app.
 You need a server with Docker, and a domain that points to it (ports 80 and
 443). [`deploy/docker-compose.yml`](deploy/docker-compose.yml) starts leasegate,
 its own MongoDB and Caddy, which gets the HTTPS certificate. The image is
-`ghcr.io/bdemirpolat/leasegate`, for amd64 and arm64.
+`ghcr.io/bdemirpolat/leasegate`, for amd64 and arm64. It is on Docker Hub too:
+`bdemirpolat/leasegate`.
 
 ```sh
 git clone https://github.com/bdemirpolat/leasegate.git
