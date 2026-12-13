@@ -53,21 +53,12 @@ func (s *Service) ListPolicies(ctx context.Context, actor model.User) ([]Policy,
 }
 
 func (s *Service) addWithoutApp(ctx context.Context, v viewer, list []Policy) error {
-	apps, err := find[model.Authenticator](ctx, s.db.Collection(model.AuthenticatorCollection), connected)
+	hasApp, err := s.usersWithApp(ctx)
 	if err != nil {
 		return err
 	}
-	hasApp := map[bson.ObjectID]bool{}
-	for _, a := range apps {
-		hasApp[a.UserID] = true
-	}
 	for i, p := range list {
-		var groups []string
-		for _, step := range p.Steps {
-			if step.RequireCode {
-				groups = append(groups, step.Approvers...)
-			}
-		}
+		groups := approverGroups(slices.DeleteFunc(slices.Clone(p.Steps), func(step model.PolicyStep) bool { return !step.RequireCode }))
 		if len(groups) == 0 {
 			continue
 		}
@@ -142,11 +133,7 @@ func (s *Service) SavePolicy(ctx context.Context, actor model.User, id string, i
 			return errNoWriteUser
 		}
 	}
-	groups := slices.Clone(in.Requesters)
-	for _, step := range in.Steps {
-		groups = append(groups, step.Approvers...)
-	}
-	if err := s.checkGroups(ctx, groups, cluster.AllowedIDPs); err != nil {
+	if err := s.checkGroups(ctx, slices.Concat(in.Requesters, approverGroups(in.Steps)), cluster.AllowedIDPs); err != nil {
 		return err
 	}
 	doc := model.Policy{ClusterID: in.ClusterID, Name: in.Name, Requesters: in.Requesters, Resources: in.Resources,
@@ -202,15 +189,24 @@ func (s *Service) DeletePolicy(ctx context.Context, actor model.User, id string)
 }
 
 func (s *Service) managedPolicy(ctx context.Context, v viewer, hex string) (model.Policy, error) {
-	id, err := bson.ObjectIDFromHex(hex)
+	id, err := objectID(hex)
 	if err != nil {
-		return model.Policy{}, errNotFound
+		return model.Policy{}, err
 	}
 	policy, err := findOne[model.Policy](ctx, s.db.Collection(model.PolicyCollection), id)
 	if err == nil && !v.manages(policy.ClusterID) {
 		return model.Policy{}, errNotFound
 	}
 	return policy, err
+}
+
+// approverGroups are the groups that approve in any of the steps.
+func approverGroups(steps []model.PolicyStep) []string {
+	var groups []string
+	for _, step := range steps {
+		groups = append(groups, step.Approvers...)
+	}
+	return groups
 }
 
 func policyEvent(actor model.User, action string, p model.Policy) model.AuditEvent {

@@ -11,6 +11,7 @@ import { Form, FormButtons } from '../../components/Form'
 import { Loaded } from '../../components/Loaded'
 import { Muted } from '../../components/Muted'
 import { Table } from '../../components/Table'
+import { formatTime } from '../../lib/time'
 
 /** The keys with which the user's agents ask for access over MCP. */
 export function AgentKeys() {
@@ -40,11 +41,7 @@ export function AgentKeys() {
                   <td>
                     {a.name} {a.approves && <Badge muted>May approve</Badge>}
                   </td>
-                  <td>
-                    {ended
-                      ? 'Ended'
-                      : new Date(a.expires_at).toLocaleDateString()}
-                  </td>
+                  <td>{ended ? 'Ended' : formatTime(a.expires_at)}</td>
                   <td>
                     <Button
                       variant="danger"

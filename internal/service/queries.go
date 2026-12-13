@@ -117,27 +117,13 @@ func (s *Service) proposeWrite(ctx context.Context, actor model.User, req model.
 		}
 		saved.Matched = res.Count
 	}
-	approvers := []string{}
-	for _, step := range req.Steps {
-		approvers = append(approvers, step.Approvers...)
-	}
-	users, err := s.usersIn(ctx, approvers)
-	if err != nil {
-		return QueryResult{}, err
-	}
-	var ids []bson.ObjectID
-	for _, u := range users {
-		if u.Email != req.Requester.Email {
-			ids = append(ids, u.ID)
-		}
-	}
-	err = s.inTx(ctx, func(ctx context.Context) error {
+	err := s.inTx(ctx, func(ctx context.Context) error {
 		if _, err := s.db.Collection(model.QueryCollection).InsertOne(ctx, saved); err != nil {
 			return fmt.Errorf("save query: %w", err)
 		}
 		text := fmt.Sprintf("%s wants to run %s on %s.%s (%d documents). Approve or reject it.",
 			requesterName(req), saved.Operation, saved.Database, saved.Collection, saved.Matched)
-		if err := s.notify(ctx, req.ID, text, ids...); err != nil {
+		if err := s.notifyGroups(ctx, req, approverGroups(req.Steps), text); err != nil {
 			return err
 		}
 		return s.audit(ctx, queryEvent(actor, model.ActionQueryProposed, req, saved))
@@ -145,14 +131,21 @@ func (s *Service) proposeWrite(ctx context.Context, actor model.User, req model.
 	return QueryResult{Query: saved}, err
 }
 
-// ListQueries returns the queries of a request, newest first.
+// ListQueries returns the queries of a request, newest first. Why one failed
+// can hold data, so only who asked sees it.
 func (s *Service) ListQueries(ctx context.Context, actor model.User, requestID string) ([]model.Query, error) {
-	_, req, err := s.request(ctx, actor, requestID)
+	v, req, err := s.request(ctx, actor, requestID)
 	if err != nil {
 		return nil, err
 	}
-	return find[model.Query](ctx, s.db.Collection(model.QueryCollection), bson.D{{Key: "request_id", Value: req.ID}},
+	list, err := find[model.Query](ctx, s.db.Collection(model.QueryCollection), bson.D{{Key: "request_id", Value: req.ID}},
 		options.Find().SetSort(bson.D{{Key: "_id", Value: -1}}).SetLimit(queryPage))
+	if !v.is(req.Requester) {
+		for i := range list {
+			list[i].Error = ""
+		}
+	}
+	return list, err
 }
 
 // ApproveQuery runs one write of an agent, once.
@@ -161,7 +154,7 @@ func (s *Service) ApproveQuery(ctx context.Context, actor model.User, requestID,
 	if err != nil {
 		return err
 	}
-	if req.ExpiresAt == nil || !req.ExpiresAt.After(s.now()) || req.EndNote != "" {
+	if !s.open(req) {
 		return errAccessNotOpen
 	}
 	covered, err := s.stillCovered(ctx, req)
@@ -176,12 +169,7 @@ func (s *Service) ApproveQuery(ctx context.Context, actor model.User, requestID,
 			return err
 		}
 	}
-	var args QueryArgs
-	if err := json.Unmarshal([]byte(saved.Text), &args); err != nil {
-		return fmt.Errorf("read saved query %s: %w", queryID, err)
-	}
-	args.Operation, args.Database, args.Collection = saved.Operation, saved.Database, saved.Collection
-	query, _, err := parseQuery(args)
+	query, err := savedQuery(saved.Operation, saved.Database, saved.Collection, saved.Text)
 	if err != nil {
 		return err
 	}
@@ -234,9 +222,9 @@ func (s *Service) decidable(ctx context.Context, actor model.User, requestID, qu
 	if !v.mayDecide(req) {
 		return req, model.Query{}, errNotApprover
 	}
-	id, err := bson.ObjectIDFromHex(queryID)
+	id, err := objectID(queryID)
 	if err != nil {
-		return req, model.Query{}, errNotFound
+		return req, model.Query{}, err
 	}
 	query, err := findOne[model.Query](ctx, s.db.Collection(model.QueryCollection), id)
 	switch {
@@ -276,9 +264,13 @@ func (s *Service) saveOutcome(ctx context.Context, actor model.User, req model.R
 			q.Error = refused.Reason
 		}
 	}
+	stored := *q
+	if req.Query != nil {
+		stored.Error = "" // a reason can hold data: only the kept result has it
+	}
 	err := s.inTx(ctx, func(ctx context.Context) error {
 		if isNew {
-			if _, err := s.db.Collection(model.QueryCollection).InsertOne(ctx, *q); err != nil {
+			if _, err := s.db.Collection(model.QueryCollection).InsertOne(ctx, stored); err != nil {
 				return fmt.Errorf("save query: %w", err)
 			}
 		} else if err := s.changeQuery(ctx, q.ID, from, *q); err != nil {
@@ -292,39 +284,6 @@ func (s *Service) saveOutcome(ctx context.Context, actor model.User, req model.R
 	return errors.Join(runErr, err)
 }
 
-// openWindow starts the time of a query access at its first query. The grant
-// has no user: it only makes the job end the access.
-func (s *Service) openWindow(ctx context.Context, actor model.User, req model.Request) (model.Request, error) {
-	if req.Status == model.StatusApproved {
-		if req.ApprovedAt == nil || s.now().Sub(*req.ApprovedAt) > takeWithin {
-			return req, errTakenTooLate
-		}
-		grant := model.Grant{ID: bson.NewObjectID(), RequestID: req.ID, ClusterID: req.ClusterID,
-			ExpiresAt: s.now().Add(time.Duration(req.Minutes) * time.Minute), EndStatus: model.StatusExpired}
-		grant.Username, grant.NoUser = "jit_"+grant.ID.Hex(), true
-		err := s.inTx(ctx, func(ctx context.Context) error {
-			if err := s.changeRequest(ctx, req.ID, bson.D{{Key: "status", Value: model.StatusApproved}},
-				bson.D{{Key: "status", Value: model.StatusActive}, {Key: "expires_at", Value: grant.ExpiresAt}, {Key: "grant_id", Value: grant.ID}}); err != nil {
-				return err
-			}
-			if _, err := s.db.Collection(model.GrantCollection).InsertOne(ctx, grant); err != nil {
-				return fmt.Errorf("save grant: %w", err)
-			}
-			event := requestEvent(byUser(actor, model.ActionGrantCreated), req)
-			event.Details = "queries until " + grant.ExpiresAt.UTC().Format(time.RFC3339)
-			return s.audit(ctx, event)
-		})
-		if err != nil {
-			return req, err
-		}
-		req.Status, req.ExpiresAt = model.StatusActive, &grant.ExpiresAt
-	}
-	if req.Status != model.StatusActive || req.EndNote != "" || req.ExpiresAt == nil || !req.ExpiresAt.After(s.now()) {
-		return req, errAccessNotOpen
-	}
-	return req, nil
-}
-
 // exactQuery checks the query of a request and keeps it as it will run.
 func exactQuery(in QueryArgs) (target.Query, *model.ExactQuery, error) {
 	query, text, err := parseQuery(in)
@@ -334,62 +293,15 @@ func exactQuery(in QueryArgs) (target.Query, *model.ExactQuery, error) {
 	return query, &model.ExactQuery{Operation: in.Operation, Database: in.Database, Collection: in.Collection, Text: text}, nil
 }
 
-// RunRequest runs the approved query of a person, once. The result goes only
-// to them and is not saved.
-func (s *Service) RunRequest(ctx context.Context, actor model.User, id string) (QueryResult, error) {
-	v, req, err := s.request(ctx, actor, id)
-	if err != nil {
-		return QueryResult{}, err
-	}
-	if !v.is(req.Requester) || req.Query == nil {
-		return QueryResult{}, errForbidden
-	}
-	if req.Status != model.StatusApproved {
-		return QueryResult{}, errRequestChanged
-	}
-	covered, err := s.stillCovered(ctx, req)
-	if err != nil {
-		return QueryResult{}, err
-	}
-	if !covered {
-		return QueryResult{}, errPolicyNotForYou
-	}
+// savedQuery turns a saved query back into one that can run.
+func savedQuery(operation, database, collection, text string) (target.Query, error) {
 	var args QueryArgs
-	if err := json.Unmarshal([]byte(req.Query.Text), &args); err != nil {
-		return QueryResult{}, fmt.Errorf("read the query of request %s: %w", id, err)
+	if err := json.Unmarshal([]byte(text), &args); err != nil {
+		return target.Query{}, fmt.Errorf("read saved query: %w", err)
 	}
-	args.Operation, args.Database, args.Collection = req.Query.Operation, req.Query.Database, req.Query.Collection
+	args.Operation, args.Database, args.Collection = operation, database, collection
 	query, _, err := parseQuery(args)
-	if err != nil {
-		return QueryResult{}, err
-	}
-	// Active before it runs: a second click, or a server that stops in between,
-	// can never run it twice.
-	if req, err = s.openWindow(ctx, actor, req); err != nil {
-		return QueryResult{}, err
-	}
-	ctx = context.WithoutCancel(ctx) // it started: finish and record it
-	saved := model.Query{ID: bson.NewObjectID(), RequestID: req.ID, Time: s.now(), Operation: args.Operation,
-		Database: args.Database, Collection: args.Collection, Text: req.Query.Text, Status: model.QueryDone}
-	res, runErr := s.runFor(ctx, req, query, isWrite(args.Operation))
-	saveErr := s.saveOutcome(ctx, actor, req, &saved, res, runErr, true)
-	endErr := s.inTx(ctx, func(ctx context.Context) error { return s.expireGrants(ctx, req.ID, model.StatusDone) })
-	if endErr == nil {
-		if err := s.removeExpired(ctx, bson.D{{Key: "request_id", Value: req.ID}}); err != nil && !errors.Is(err, errNotRemoved) {
-			endErr = err
-		}
-	}
-	if endErr != nil { // the job ends it at its time
-		s.log.ErrorContext(ctx, "end of a query request failed, the job tries again", "request", id, "error", endErr)
-	}
-	if saveErr != nil {
-		return QueryResult{}, saveErr
-	}
-	out := QueryResult{Query: saved}
-	if saved.Status == model.QueryDone {
-		out.Result = &res
-	}
-	return out, nil
+	return query, err
 }
 
 // runFor runs one query with the rights of the request: as a temporary user,
@@ -403,8 +315,7 @@ func (s *Service) runFor(ctx context.Context, req model.Request, query target.Qu
 		return s.runAsTemporaryUser(ctx, req, query, write)
 	}
 	// A revoke before this moment wins, as with a temporary user.
-	active := bson.D{{Key: "status", Value: model.StatusActive}, {Key: "end_note", Value: bson.D{{Key: "$in", Value: bson.A{nil, ""}}}}}
-	if err := s.changeRequest(ctx, req.ID, active, bson.D{{Key: "last_query", Value: bson.NewObjectID()}}); err != nil {
+	if err := s.changeRequest(ctx, req.ID, inUse, bson.D{{Key: "last_query", Value: bson.NewObjectID()}}); err != nil {
 		return target.Result{}, err
 	}
 	err = s.withCluster(ctx, req.ClusterID, func(c *target.Cluster) error {
@@ -417,19 +328,14 @@ func (s *Service) runFor(ctx context.Context, req model.Request, query target.Qu
 // runAsTemporaryUser creates a user with the rights of the request, runs the
 // query as that user and removes it. A read gets a read-only user.
 func (s *Service) runAsTemporaryUser(ctx context.Context, req model.Request, query target.Query, write bool) (res target.Result, err error) {
-	grant := model.Grant{ID: bson.NewObjectID(), RequestID: req.ID, ClusterID: req.ClusterID, ExpiresAt: s.now().Add(queryUserLife)}
-	grant.Username = "jit_" + grant.ID.Hex()
+	grant := newGrant(req, s.now().Add(queryUserLife), "") // never ends the request
 	// Saved first, so the job removes the user also after a crash. The change of
 	// the request makes a revoke at the same moment win.
 	err = s.inTx(ctx, func(ctx context.Context) error {
-		active := bson.D{{Key: "status", Value: model.StatusActive}, {Key: "end_note", Value: bson.D{{Key: "$in", Value: bson.A{nil, ""}}}}}
-		if err := s.changeRequest(ctx, req.ID, active, bson.D{{Key: "last_query", Value: grant.ID}}); err != nil {
+		if err := s.changeRequest(ctx, req.ID, inUse, bson.D{{Key: "last_query", Value: grant.ID}}); err != nil {
 			return err
 		}
-		if _, err := s.db.Collection(model.GrantCollection).InsertOne(ctx, grant); err != nil {
-			return fmt.Errorf("save grant: %w", err)
-		}
-		return nil
+		return s.insertGrant(ctx, grant)
 	})
 	if err != nil {
 		return target.Result{}, err
@@ -516,75 +422,4 @@ func queryEvent(actor model.User, action string, req model.Request, q model.Quer
 		event.Details += fmt.Sprintf(", %d documents", q.Documents)
 	}
 	return event
-}
-
-// EndAccess is for an agent that is finished: it cancels a request that is not
-// in use and revokes one that is.
-func (s *Service) EndAccess(ctx context.Context, actor model.User, id string) error {
-	_, req, err := s.request(ctx, actor, id)
-	if err != nil {
-		return err
-	}
-	if req.Status == model.StatusActive {
-		return s.RevokeAccess(ctx, actor, id)
-	}
-	return s.CancelRequest(ctx, actor, id)
-}
-
-// AgentRequest is a request with the queries of the agent, for get_request.
-type AgentRequest struct {
-	Request
-	Queries []model.Query `json:"queries,omitempty"`
-}
-
-// AgentRequest returns a request and its queries in one call.
-func (s *Service) AgentRequest(ctx context.Context, actor model.User, id string) (AgentRequest, error) {
-	req, err := s.GetRequest(ctx, actor, id)
-	if err != nil {
-		return AgentRequest{}, err
-	}
-	queries, err := s.ListQueries(ctx, actor, id)
-	return AgentRequest{Request: req, Queries: queries}, err
-}
-
-// PendingWrite is a write that waits for a decision.
-type PendingWrite struct {
-	Request Request     `json:"request"`
-	Query   model.Query `json:"query"`
-}
-
-// Approvals is what waits for one approver.
-type Approvals struct {
-	Requests []Request      `json:"requests"`
-	Writes   []PendingWrite `json:"writes"`
-}
-
-// ListApprovals returns what the actor can decide now, for the agent tool.
-func (s *Service) ListApprovals(ctx context.Context, actor model.User) (Approvals, error) {
-	requests, err := s.ListRequests(ctx, actor, ViewApprove)
-	if err != nil {
-		return Approvals{}, err
-	}
-	v, err := s.viewer(ctx, actor)
-	if err != nil {
-		return Approvals{}, err
-	}
-	// shortcut: reads the newest waiting writes of everybody, then keeps the
-	// actor's; filter in the query if a company has thousands waiting.
-	queries, err := find[model.Query](ctx, s.db.Collection(model.QueryCollection), bson.D{{Key: "status", Value: model.QueryPending}},
-		options.Find().SetSort(bson.D{{Key: "_id", Value: -1}}).SetLimit(queryPage))
-	if err != nil {
-		return Approvals{}, err
-	}
-	out := Approvals{Requests: requests, Writes: []PendingWrite{}}
-	for _, q := range queries {
-		req, err := findOne[model.Request](ctx, s.db.Collection(model.RequestCollection), q.RequestID)
-		if err != nil {
-			return Approvals{}, err
-		}
-		if req.Status == model.StatusActive && v.mayDecide(req) {
-			out.Writes = append(out.Writes, PendingWrite{Request: v.view(req), Query: q})
-		}
-	}
-	return out, nil
 }

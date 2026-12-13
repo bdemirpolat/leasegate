@@ -2,8 +2,6 @@ package service
 
 import (
 	"context"
-	"crypto/rand"
-	"crypto/sha256"
 	"crypto/subtle"
 	"errors"
 	"fmt"
@@ -50,12 +48,11 @@ func (s *Service) PrepareSetup(ctx context.Context) (string, error) {
 		return "", nil
 	}
 
-	token := rand.Text()
-	hash := sha256.Sum256([]byte(token))
+	token, hash := newToken()
 	err = s.inTx(ctx, func(ctx context.Context) error {
 		_, err := s.db.Collection(model.SettingsCollection).UpdateOne(ctx,
 			bson.D{{Key: "_id", Value: model.SetupID}},
-			bson.D{{Key: "$set", Value: bson.D{{Key: "token_hash", Value: hash[:]}}}},
+			bson.D{{Key: "$set", Value: bson.D{{Key: "token_hash", Value: hash}}}},
 			options.UpdateOne().SetUpsert(true))
 		if err != nil {
 			return fmt.Errorf("save setup token: %w", err)
@@ -99,8 +96,7 @@ func (s *Service) VerifySetupToken(ctx context.Context, in VerifySetupTokenInput
 	if setup.CompletedAt != nil {
 		return errSetupCompleted
 	}
-	hash := sha256.Sum256([]byte(in.Token))
-	if subtle.ConstantTimeCompare(hash[:], setup.TokenHash) != 1 {
+	if subtle.ConstantTimeCompare(tokenHash(in.Token), setup.TokenHash) != 1 {
 		if err := s.audit(ctx, model.AuditEvent{Actor: model.ActorSetup, Action: model.ActionSetupTokenRejected}); err != nil {
 			return err
 		}

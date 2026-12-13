@@ -2,8 +2,6 @@ package service
 
 import (
 	"context"
-	"crypto/rand"
-	"crypto/sha256"
 	"errors"
 	"fmt"
 	"time"
@@ -148,11 +146,10 @@ func (s *Service) FinishLogin(ctx context.Context, in FinishLoginInput) (NewSess
 
 // startSession creates a login session with its audit event. Call it inside inTx.
 func (s *Service) startSession(ctx context.Context, user model.User) (NewSession, error) {
-	token := rand.Text()
-	hash := sha256.Sum256([]byte(token))
+	token, hash := newToken()
 	now := s.now()
 	expires := now.Add(sessionLifetime)
-	session := model.Session{ID: hash[:], UserID: user.ID, IDPID: user.IDPID, CreatedAt: now, ExpiresAt: expires}
+	session := model.Session{ID: hash, UserID: user.ID, IDPID: user.IDPID, CreatedAt: now, ExpiresAt: expires}
 	if _, err := s.db.Collection(model.SessionCollection).InsertOne(ctx, session); err != nil {
 		return NewSession{}, fmt.Errorf("save session: %w", err)
 	}
@@ -161,12 +158,24 @@ func (s *Service) startSession(ctx context.Context, user model.User) (NewSession
 	return NewSession{Token: token, ExpiresAt: expires}, s.audit(ctx, event)
 }
 
+// endLogins ends the sessions and agent keys that match, and returns how many
+// sessions ended. Call it inside inTx.
+func (s *Service) endLogins(ctx context.Context, filter bson.D) (sessions int64, err error) {
+	res, err := s.db.Collection(model.SessionCollection).DeleteMany(ctx, filter)
+	if err != nil {
+		return 0, fmt.Errorf("end sessions: %w", err)
+	}
+	if _, err := s.db.Collection(model.AgentKeyCollection).DeleteMany(ctx, filter); err != nil {
+		return 0, fmt.Errorf("end agent keys: %w", err)
+	}
+	return res.DeletedCount, nil
+}
+
 // UserBySession returns the user of a session cookie value.
 func (s *Service) UserBySession(ctx context.Context, token string) (model.User, error) {
-	hash := sha256.Sum256([]byte(token))
 	var session model.Session
 	err := s.db.Collection(model.SessionCollection).FindOne(ctx, bson.D{
-		{Key: "_id", Value: hash[:]},
+		{Key: "_id", Value: tokenHash(token)},
 		{Key: "expires_at", Value: bson.D{{Key: "$gt", Value: s.now()}}}, // the TTL index deletes late
 	}).Decode(&session)
 	if errors.Is(err, mongo.ErrNoDocuments) {
@@ -185,10 +194,9 @@ func (s *Service) UserBySession(ctx context.Context, token string) (model.User, 
 
 // Logout ends a session. An unknown session is not an error.
 func (s *Service) Logout(ctx context.Context, token string) error {
-	hash := sha256.Sum256([]byte(token))
 	return s.inTx(ctx, func(ctx context.Context) error {
 		var session model.Session
-		err := s.db.Collection(model.SessionCollection).FindOneAndDelete(ctx, bson.D{{Key: "_id", Value: hash[:]}}).Decode(&session)
+		err := s.db.Collection(model.SessionCollection).FindOneAndDelete(ctx, bson.D{{Key: "_id", Value: tokenHash(token)}}).Decode(&session)
 		if errors.Is(err, mongo.ErrNoDocuments) {
 			return nil
 		}

@@ -1,5 +1,5 @@
 import { Link } from 'react-router'
-import { useNotifications, useReadNotifications } from '../../api/me'
+import { useNotifications, useReadNotifications } from '../../api/notifications'
 import { Alert } from '../../components/Alert'
 import { Badge } from '../../components/Badge'
 import { Button } from '../../components/Button'

@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useClusters } from '../../api/clusters'
-import { useGroupLabel } from '../../api/groups'
+import { anyGroup, useGroupLabel } from '../../api/groups'
 import {
   accessLabels,
   policyUse,
@@ -28,7 +28,7 @@ export function PoliciesPage() {
   const remove = useDeletePolicy()
   const groupLabel = useGroupLabel()
   const stepText = (step: Policy['steps'][number]) =>
-    step.approvers.map(groupLabel).join(' or ') +
+    anyGroup(step.approvers, groupLabel) +
     (step.require_code ? ' (code)' : '') +
     (step.allow_agents ? ' (agents too)' : '')
   const [editing, setEditing] = useState<Policy | 'new'>()

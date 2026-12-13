@@ -3,7 +3,7 @@ import {
   useConfirmAuthenticator,
   useStartAuthenticator,
   type NewAuthenticator,
-} from '../../api/me'
+} from '../../api/authenticator'
 import { Alert } from '../../components/Alert'
 import { Button } from '../../components/Button'
 import { CodeField } from '../../components/CodeField'

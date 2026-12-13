@@ -3,7 +3,6 @@ package service
 import (
 	"context"
 	"crypto/rand"
-	"crypto/sha256"
 	"errors"
 	"fmt"
 	"strings"
@@ -11,6 +10,7 @@ import (
 
 	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.mongodb.org/mongo-driver/v2/mongo"
+	"go.mongodb.org/mongo-driver/v2/mongo/options"
 
 	"github.com/bdemirpolat/leasegate/internal/model"
 )
@@ -44,8 +44,8 @@ func (s *Service) CreateAgent(ctx context.Context, actor model.User, in CreateAg
 	if actor.Agent != nil {
 		return NewAgent{}, errForbidden
 	}
-	if s.now().Sub(actor.LoggedInAt) > freshLogin {
-		return NewAgent{}, errLoginAgain
+	if err := s.checkFreshLogin(actor); err != nil {
+		return NewAgent{}, err
 	}
 	count, err := s.db.Collection(model.AgentKeyCollection).CountDocuments(ctx, bson.D{{Key: "user_id", Value: actor.ID}})
 	if err != nil {
@@ -57,10 +57,9 @@ func (s *Service) CreateAgent(ctx context.Context, actor model.User, in CreateAg
 		return NewAgent{}, errTooManyAgents
 	}
 	token := agentKeyPrefix + rand.Text()
-	hash := sha256.Sum256([]byte(token))
 	now := s.now()
 	agent := model.Agent{ID: bson.NewObjectID(), UserID: actor.ID, IDPID: actor.IDPID, Name: strings.TrimSpace(in.Name),
-		TokenHash: hash[:], CreatedAt: now, ExpiresAt: now.Add(agentKeyLifetime), Approves: in.Approves}
+		TokenHash: tokenHash(token), CreatedAt: now, ExpiresAt: now.Add(agentKeyLifetime), Approves: in.Approves}
 	err = s.inTx(ctx, func(ctx context.Context) error {
 		_, err := s.db.Collection(model.AgentKeyCollection).InsertOne(ctx, agent)
 		if mongo.IsDuplicateKeyError(err) {
@@ -79,7 +78,7 @@ func (s *Service) CreateAgent(ctx context.Context, actor model.User, in CreateAg
 
 // DeleteAgent removes a key and ends all access of the agent.
 func (s *Service) DeleteAgent(ctx context.Context, actor model.User, id string) error {
-	oid, err := bson.ObjectIDFromHex(id)
+	oid, err := objectID(id)
 	if err != nil || actor.Agent != nil {
 		return errNotFound
 	}
@@ -104,8 +103,7 @@ func (s *Service) DeleteAgent(ctx context.Context, actor model.User, id string) 
 
 // UserByAgentKey returns the owner of a key, with Agent set.
 func (s *Service) UserByAgentKey(ctx context.Context, token string) (model.User, error) {
-	hash := sha256.Sum256([]byte(token))
-	agent, err := s.liveAgent(ctx, bson.D{{Key: "token_hash", Value: hash[:]}})
+	agent, err := s.liveAgent(ctx, bson.D{{Key: "token_hash", Value: tokenHash(token)}})
 	if err != nil {
 		return model.User{}, err
 	}
@@ -138,4 +136,75 @@ func agentEvent(actor model.User, action string, a model.Agent) model.AuditEvent
 		event.Details += ", may approve"
 	}
 	return event
+}
+
+// EndAccess is for an agent that is finished: it cancels a request that is not
+// in use and revokes one that is.
+func (s *Service) EndAccess(ctx context.Context, actor model.User, id string) error {
+	_, req, err := s.request(ctx, actor, id)
+	if err != nil {
+		return err
+	}
+	if req.Status == model.StatusActive {
+		return s.RevokeAccess(ctx, actor, id)
+	}
+	return s.CancelRequest(ctx, actor, id)
+}
+
+// AgentRequest is a request with the queries of the agent, for get_request.
+type AgentRequest struct {
+	Request
+	Queries []model.Query `json:"queries,omitempty"`
+}
+
+// AgentRequest returns a request and its queries in one call.
+func (s *Service) AgentRequest(ctx context.Context, actor model.User, id string) (AgentRequest, error) {
+	req, err := s.GetRequest(ctx, actor, id)
+	if err != nil {
+		return AgentRequest{}, err
+	}
+	queries, err := s.ListQueries(ctx, actor, id)
+	return AgentRequest{Request: req, Queries: queries}, err
+}
+
+// PendingWrite is a write that waits for a decision.
+type PendingWrite struct {
+	Request Request     `json:"request"`
+	Query   model.Query `json:"query"`
+}
+
+// Approvals is what waits for one approver.
+type Approvals struct {
+	Requests []Request      `json:"requests"`
+	Writes   []PendingWrite `json:"writes"`
+}
+
+// ListApprovals returns what the actor can decide now, for the agent tool.
+func (s *Service) ListApprovals(ctx context.Context, actor model.User) (Approvals, error) {
+	requests, err := s.ListRequests(ctx, actor, ViewApprove)
+	if err != nil {
+		return Approvals{}, err
+	}
+	v, err := s.viewer(ctx, actor)
+	if err != nil {
+		return Approvals{}, err
+	}
+	// shortcut: reads the newest waiting writes of everybody, then keeps the
+	// actor's; filter in the query if a company has thousands waiting.
+	queries, err := find[model.Query](ctx, s.db.Collection(model.QueryCollection), bson.D{{Key: "status", Value: model.QueryPending}},
+		options.Find().SetSort(bson.D{{Key: "_id", Value: -1}}).SetLimit(queryPage))
+	if err != nil {
+		return Approvals{}, err
+	}
+	out := Approvals{Requests: requests, Writes: []PendingWrite{}}
+	for _, q := range queries {
+		req, err := findOne[model.Request](ctx, s.db.Collection(model.RequestCollection), q.RequestID)
+		if err != nil {
+			return Approvals{}, err
+		}
+		if req.Status == model.StatusActive && v.mayDecide(req) {
+			out.Writes = append(out.Writes, PendingWrite{Request: v.view(req), Query: q})
+		}
+	}
+	return out, nil
 }

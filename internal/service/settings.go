@@ -2,15 +2,11 @@ package service
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log/slog"
 	"runtime/debug"
 	"sync/atomic"
 	"time"
-
-	"go.mongodb.org/mongo-driver/v2/bson"
-	"go.mongodb.org/mongo-driver/v2/mongo/options"
 
 	"github.com/bdemirpolat/leasegate/internal/model"
 )
@@ -95,15 +91,7 @@ func (s *Service) SetDebug(ctx context.Context, actor model.User, in SetDebugInp
 		doc.Until = s.now().Add(time.Duration(in.Hours) * time.Hour)
 		event.Details = fmt.Sprintf("on for %d hours", in.Hours)
 	}
-	err := s.inTx(ctx, func(ctx context.Context) error {
-		_, err := s.db.Collection(model.SettingsCollection).ReplaceOne(ctx, bson.D{{Key: "_id", Value: model.DebugID}}, doc,
-			options.Replace().SetUpsert(true))
-		if err != nil {
-			return fmt.Errorf("save debug mode: %w", err)
-		}
-		return s.audit(ctx, event)
-	})
-	if err != nil {
+	if err := s.saveSetting(ctx, model.DebugID, doc, event); err != nil {
 		return err
 	}
 	s.applyDebug(ctx, doc.Until) // the other servers read it soon
@@ -126,10 +114,7 @@ func (s *Service) readSettings(ctx context.Context) error {
 }
 
 func (s *Service) debugSetting(ctx context.Context) (model.Debug, error) {
-	doc, err := findOne[model.Debug](ctx, s.db.Collection(model.SettingsCollection), model.DebugID)
-	if errors.Is(err, errNotFound) {
-		return model.Debug{}, nil
-	}
+	doc, _, err := readSetting[model.Debug](ctx, s, model.DebugID) // never saved: off
 	return doc, err
 }
 

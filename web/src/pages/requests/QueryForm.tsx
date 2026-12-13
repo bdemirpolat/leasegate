@@ -1,13 +1,9 @@
 import { useState } from 'react'
-import { useNavigate } from 'react-router'
-import { useGroupLabel } from '../../api/groups'
 import type { Policy } from '../../api/policies'
-import { useCreateRequest, type Operation } from '../../api/requests'
+import type { Operation } from '../../api/requests'
 import { Alert } from '../../components/Alert'
-import { Button } from '../../components/Button'
 import { Field } from '../../components/Field'
-import { Form, FormButtons } from '../../components/Form'
-import { InfoBox } from '../../components/InfoBox'
+import { AskForm } from './AskForm'
 
 const examples: Record<Operation, string> = {
   find: '{ "filter": { "status": "open" } }',
@@ -34,57 +30,35 @@ function parse(text: string): Record<string, unknown> | undefined {
 
 /** Asks to run one exact query. */
 export function QueryForm({ policy }: { policy: Policy }) {
-  const create = useCreateRequest()
-  const groupLabel = useGroupLabel()
-  const navigate = useNavigate()
   const exact = policy.resources.every((r) => !r.endsWith('.*'))
   const [target, setTarget] = useState(exact ? (policy.resources[0] ?? '') : '')
   const [operation, setOperation] = useState<Operation>('find')
   const [text, setText] = useState('')
-  const [reason, setReason] = useState('')
   const [badJSON, setBadJSON] = useState(false)
-  const [idempotencyKey, setKey] = useState(() => crypto.randomUUID())
   const operations = policy.access === 'write' ? [...reads, ...writes] : reads
 
-  const submit = () => {
+  const fields = () => {
     const args = parse(text)
     setBadJSON(!args)
-    if (!args) return
+    if (!args) return undefined
     const dot = target.indexOf('.')
-    create.mutate(
-      {
-        input: {
-          policy_id: policy.id,
-          reason: reason.trim(),
-          query: {
-            ...args,
-            operation,
-            database: target.slice(0, dot),
-            collection: target.slice(dot + 1),
-          },
-        },
-        idempotencyKey,
+    return {
+      query: {
+        ...args,
+        operation,
+        database: target.slice(0, dot),
+        collection: target.slice(dot + 1),
       },
-      {
-        onSuccess: (r) => void navigate(`/requests/${r.id}`),
-        // A changed query is a new request.
-        onError: () => setKey(crypto.randomUUID()),
-      },
-    )
+    }
   }
 
   return (
-    <Form onSubmit={submit}>
-      <InfoBox>
-        Your query goes to{' '}
-        <strong>
-          {policy.steps
-            .map((s) => s.approvers.map(groupLabel).join(' or '))
-            .join(', then to ')}
-        </strong>
-        . After the {policy.steps.length > 1 && 'last '}approval you run it,
-        once. Only you see the result.
-      </InfoBox>
+    <AskForm
+      policy={policy}
+      what="query"
+      then="leasegate runs it, once. Only you see the result, and it is deleted after a short time."
+      fields={fields}
+    >
       <Field
         label="Collection"
         hint={
@@ -154,28 +128,7 @@ export function QueryForm({ policy }: { policy: Policy }) {
           />
         )}
       </Field>
-      <Field label="Reason" hint="The approvers see this.">
-        {(control) => (
-          <textarea
-            {...control}
-            value={reason}
-            onChange={(e) => setReason(e.target.value)}
-            rows={3}
-            maxLength={500}
-            required
-          />
-        )}
-      </Field>
       {badJSON && <Alert>The query is not a JSON object.</Alert>}
-      {create.error && <Alert>{create.error.message}</Alert>}
-      <FormButtons>
-        <Button type="submit" disabled={create.isPending}>
-          Send request
-        </Button>
-        <Button variant="secondary" to="/">
-          Cancel
-        </Button>
-      </FormButtons>
-    </Form>
+    </AskForm>
   )
 }

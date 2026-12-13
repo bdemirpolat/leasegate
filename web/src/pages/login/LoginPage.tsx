@@ -5,6 +5,7 @@ import type { LoginOption } from '../../api/setup'
 import { Alert } from '../../components/Alert'
 import { Button } from '../../components/Button'
 import { CenteredCard } from '../../components/CenteredCard'
+import { CodeField } from '../../components/CodeField'
 import { Field } from '../../components/Field'
 import { Form } from '../../components/Form'
 import { PasswordField } from '../../components/PasswordField'
@@ -75,20 +76,12 @@ function PasswordForm({ onEnroll }: { onEnroll: (token: string) => void }) {
         autoComplete="current-password"
       />
       {/* Optional: the first admin has no app yet. */}
-      <Field label="6-digit code" hint="Leave empty on your very first login.">
-        {(control) => (
-          <input
-            {...control}
-            value={code}
-            onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))}
-            inputMode="numeric"
-            autoComplete="one-time-code"
-            pattern="[0-9]{6}"
-            title="6 digits"
-            maxLength={6}
-          />
-        )}
-      </Field>
+      <CodeField
+        value={code}
+        onChange={setCode}
+        hint="Leave empty on your very first login."
+        optional
+      />
       {login.error && <Alert>{login.error.message}</Alert>}
       <Button type="submit" disabled={login.isPending}>
         Log in

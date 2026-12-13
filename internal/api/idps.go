@@ -44,5 +44,5 @@ func (h *Handler) SetIDPEnabled(w http.ResponseWriter, r *http.Request) {
 		h.writeError(w, r, err)
 		return
 	}
-	h.reply(w, r, nil, h.svc.SetIDPEnabled(r.Context(), currentUser(r), r.PathValue("id"), *in.Enabled))
+	h.reply(w, r, nil, h.svc.SetIDPEnabled(r.Context(), currentUser(r), r.PathValue("id"), in))
 }

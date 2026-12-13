@@ -12,8 +12,8 @@ import { Field } from '../../components/Field'
 import { Form, FormButtons } from '../../components/Form'
 import { InfoBox } from '../../components/InfoBox'
 import { Loaded } from '../../components/Loaded'
-import { Muted } from '../../components/Muted'
 import { Panel } from '../../components/Page'
+import { Status } from '../../components/Status'
 
 /** Sending metrics and traces to an OpenTelemetry collector. */
 export function OTelSection() {
@@ -130,13 +130,11 @@ function OTelForm({ settings }: { settings: MonitoringSettings['otel'] }) {
         )}
       </Field>
       {error && <Alert>{error.message}</Alert>}
-      <div role="status">
-        {test.isSuccess ? (
-          <Muted>The collector accepted the test data.</Muted>
-        ) : (
-          save.isSuccess && <Muted>Saved.</Muted>
-        )}
-      </div>
+      <Status>
+        {test.isSuccess
+          ? 'The collector accepted the test data.'
+          : save.isSuccess && 'Saved.'}
+      </Status>
       <FormButtons>
         <Button type="submit" disabled={save.isPending}>
           Save OpenTelemetry

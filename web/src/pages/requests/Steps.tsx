@@ -1,4 +1,4 @@
-import { useGroupLabel } from '../../api/groups'
+import { anyGroup, useGroupLabel } from '../../api/groups'
 import { personName, type AccessRequest } from '../../api/requests'
 import { Badge } from '../../components/Badge'
 import { Muted } from '../../components/Muted'
@@ -16,7 +16,7 @@ export function Steps({ request: r }: { request: AccessRequest }) {
         return (
           // oxlint-disable-next-line react/no-array-index-key -- steps have no ID and never move
           <li key={i}>
-            <strong>{step.approvers.map(groupLabel).join(' or ')}</strong>
+            <strong>{anyGroup(step.approvers, groupLabel)}</strong>
             {step.require_code && <Badge muted>6-digit code</Badge>}
             {step.allow_agents && <Badge muted>Agents may approve</Badge>}
             <Muted>

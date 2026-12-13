@@ -66,6 +66,10 @@ func (s *Service) ChangeSecretKey(ctx context.Context, to *secret.Box) error {
 		if err := s.reseal(ctx, to, model.SettingsCollection, model.MonitoringID, "otel.headers", monitoring.OTel.Headers, secret.OTelHeaders, model.MonitoringID); err != nil {
 			return err
 		}
+		// Results are kept only for a short time: delete them, not move them.
+		if _, err := s.db.Collection(model.ResultCollection).DeleteMany(ctx, bson.D{}); err != nil {
+			return fmt.Errorf("delete query results: %w", err)
+		}
 		return s.audit(ctx, model.AuditEvent{Actor: model.ActorSystem, Action: model.ActionSecretKeyChanged})
 	})
 }

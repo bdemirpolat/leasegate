@@ -100,17 +100,14 @@ func (s *Service) syncIDP(ctx context.Context, event model.AuditEvent, doc model
 			return err
 		}
 		for _, u := range gone {
-			res, err := s.db.Collection(model.SessionCollection).DeleteMany(ctx, bson.D{{Key: "user_id", Value: u.ID}})
+			sessions, err := s.endLogins(ctx, bson.D{{Key: "user_id", Value: u.ID}})
 			if err != nil {
-				return fmt.Errorf("end sessions of %s: %w", u.ID.Hex(), err)
-			}
-			if _, err := s.db.Collection(model.AgentKeyCollection).DeleteMany(ctx, bson.D{{Key: "user_id", Value: u.ID}}); err != nil {
-				return fmt.Errorf("end agent keys of %s: %w", u.ID.Hex(), err)
+				return err
 			}
 			if err := s.endAccess(ctx, bson.D{{Key: "requester.id", Value: u.ID}}, "The requester was removed from the identity provider."); err != nil {
 				return err
 			}
-			if res.DeletedCount > 0 {
+			if sessions > 0 {
 				left := model.AuditEvent{Actor: model.ActorSystem, Action: model.ActionUserGone, Target: u.Email}
 				if err := s.audit(ctx, left); err != nil {
 					return err

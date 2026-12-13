@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
+import { useRef } from 'react'
 import { useChange } from './change'
 import { api } from './client'
 import type { Access, AgentMode, PolicyStep } from './policies'
@@ -45,7 +46,9 @@ export type AccessRequest = {
   can_take: boolean
   can_new_password: boolean
   can_revoke: boolean
-  can_run: boolean
+  /** Only for who asked: until when the result of the query is kept. */
+  result_until?: string
+  result_deleted?: boolean
   can_decide_queries?: boolean
 }
 
@@ -92,6 +95,8 @@ export type RequestView = 'mine' | 'approve' | 'all'
 export const requestKeys = {
   list: (view: RequestView) => ['requests', view] as const,
   detail: (id: string) => ['requests', 'detail', id] as const,
+  result: (id: string) => ['requests', 'result', id] as const,
+  queries: (id: string) => ['requests', 'queries', id] as const,
 }
 
 /** Other people approve and reject, so requests are loaded again often. */
@@ -114,18 +119,18 @@ export function useRequest(id: string) {
 }
 
 export function useCreateRequest() {
-  return useChange(
-    ({
-      input,
-      idempotencyKey,
-    }: {
-      input: CreateRequestInput
-      idempotencyKey: string
-    }) =>
-      api.post<AccessRequest>('/api/requests', input, {
-        'Idempotency-Key': idempotencyKey,
-      }),
-  )
+  const sent = useRef({ body: '', key: '' })
+  return useChange((input: CreateRequestInput) => {
+    // The same request sent again keeps its key, so a lost answer makes no
+    // second request. A changed one gets a new key.
+    const body = JSON.stringify(input)
+    if (sent.current.body !== body) {
+      sent.current = { body, key: crypto.randomUUID() }
+    }
+    return api.post<AccessRequest>('/api/requests', input, {
+      'Idempotency-Key': sent.current.key,
+    })
+  })
 }
 
 export function useApproveRequest(id: string) {
@@ -152,13 +157,20 @@ export function useNewPassword(id: string) {
   return useChange(() => api.post<Credentials>(`/api/requests/${id}/password`))
 }
 
-/** The result comes once: the server does not save it. */
-export type RunResult = Query & {
+/** What the query returned, or why MongoDB refused it. */
+export type RequestResult = {
   result?: { documents?: unknown[]; count: number; truncated?: boolean }
+  error?: string
+  expires_at: string
 }
 
-export function useRunRequest(id: string) {
-  return useChange(() => api.post<RunResult>(`/api/requests/${id}/run`))
+/** Kept for a short time, so it is not cached after the page is left. */
+export function useRequestResult(id: string) {
+  return useQuery({
+    queryKey: requestKeys.result(id),
+    queryFn: () => api.get<RequestResult>(`/api/requests/${id}/result`),
+    gcTime: 0,
+  })
 }
 
 export function useRevokeAccess(id: string) {
@@ -170,7 +182,7 @@ export function personName({ agent, email }: Person) {
   return agent ? `Agent ${agent} of ${email}` : email
 }
 
-/** A query of an agent. A write waits as "pending" until a person decides. */
+/** A query that leasegate ran. An agent's write waits as "pending" first. */
 export type Query = {
   id: string
   time: string
@@ -187,7 +199,7 @@ export type Query = {
 
 export function useQueries(id: string) {
   return useQuery({
-    queryKey: ['requests', 'queries', id],
+    queryKey: requestKeys.queries(id),
     queryFn: () => api.get<Query[]>(`/api/requests/${id}/queries`),
     refetchInterval,
   })

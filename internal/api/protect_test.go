@@ -133,6 +133,11 @@ func TestSecurityHeadersAndCSPNonce(t *testing.T) {
 		if got := rec.Header().Get("Strict-Transport-Security"); got != "max-age=31536000" {
 			t.Fatalf("Strict-Transport-Security = %q", got)
 		}
+		for _, k := range []string{"Cross-Origin-Opener-Policy", "Cross-Origin-Resource-Policy"} {
+			if got := rec.Header().Get(k); got != "same-origin" {
+				t.Fatalf("%s = %q", k, got)
+			}
+		}
 		for k := range rec.Header() {
 			if strings.HasPrefix(strings.ToLower(k), "access-control-") {
 				t.Fatalf("unexpected CORS header %s", k)
@@ -160,6 +165,13 @@ func TestSecurityHeadersAndCSPNonce(t *testing.T) {
 	}
 	if !strings.Contains(csp2, "'nonce-"+nonce2+"'") {
 		t.Fatalf("CSP %q does not match HTML nonce %q", csp2, nonce2)
+	}
+
+	// Agents get passwords and results here: no cache may keep them.
+	recMCP := httptest.NewRecorder()
+	httpsRouter.ServeHTTP(recMCP, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "https://jit.example.com/mcp", nil))
+	if got := recMCP.Header().Get("Cache-Control"); got != "no-store" {
+		t.Fatalf("Cache-Control of /mcp = %q", got)
 	}
 
 	// HSTS must not be set on http://localhost.

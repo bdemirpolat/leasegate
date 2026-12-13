@@ -71,24 +71,30 @@ type Request struct {
 	CanNewPassword bool               `json:"can_new_password"`
 	CanRevoke      bool               `json:"can_revoke"`
 	CanDecide      bool               `json:"can_decide_queries"`
-	CanRun         bool               `json:"can_run"` // the approved query of a person
+	// ResultUntil and ResultDeleted tell who asked, and nobody else, whether
+	// the result of their query is still there.
+	ResultUntil   *time.Time `json:"result_until,omitempty"`
+	ResultDeleted bool       `json:"result_deleted,omitempty"`
 }
 
 func (v viewer) view(r model.Request) Request {
 	own := r.Requester.ID == v.ID // also the owner of the agent, who may stop it
 	takes := v.is(r.Requester) && r.Mode != model.AgentQuery
-	return Request{
+	out := Request{
 		ID: r.ID.Hex(), Requester: r.Requester, ClusterName: v.clusters[r.ClusterID].Name, PolicyName: r.PolicyName,
 		Resources: r.Resources, Access: r.Access, Mode: r.Mode, Query: r.Query, Minutes: r.Minutes, Reason: r.Reason, Status: r.Status,
 		Steps: r.Steps, Approvals: r.Approvals, CreatedAt: r.CreatedAt, ExpiresAt: r.ExpiresAt, EndNote: r.EndNote,
 		CanApprove:     v.mayApprove(r) == nil,
 		CanCancel:      own && (r.Status == model.StatusPending || r.Status == model.StatusApproved),
 		CanTake:        takes && r.Status == model.StatusApproved,
-		CanRun:         v.is(r.Requester) && r.Query != nil && r.Status == model.StatusApproved,
 		CanNewPassword: takes && r.Status == model.StatusActive && r.EndNote == "",
 		CanRevoke:      r.Status == model.StatusActive && (own || v.manages(r.ClusterID)),
 		CanDecide:      r.Mode == model.AgentQuery && r.Status == model.StatusActive && v.mayDecide(r),
 	}
+	if v.is(r.Requester) {
+		out.ResultUntil = r.ResultUntil
+	}
+	return out
 }
 
 // ListRequests returns one of the lists, newest first.
@@ -135,7 +141,11 @@ func (s *Service) GetRequest(ctx context.Context, actor model.User, id string) (
 	if err != nil {
 		return Request{}, err
 	}
-	return v.view(req), nil
+	out := v.view(req)
+	if out.ResultUntil != nil && !out.ResultUntil.After(s.now()) {
+		out.ResultUntil, out.ResultDeleted = nil, true
+	}
+	return out, nil
 }
 
 // CreateRequest asks for access and tells the approvers of the first step.
@@ -280,14 +290,13 @@ func (s *Service) ApproveRequest(ctx context.Context, actor model.User, id strin
 	return s.inTx(ctx, func(ctx context.Context) error {
 		// The number of approvals is part of the filter, so two people cannot
 		// approve the same step at the same moment.
-		filter := bson.D{{Key: "status", Value: model.StatusPending}, {Key: "approvals", Value: bson.D{{Key: "$size", Value: done}}}}
-		if err := s.changeRequest(ctx, req.ID, filter, set); err != nil {
+		if err := s.changeRequest(ctx, req.ID, atStep(done), set); err != nil {
 			return err
 		}
 		if req.Status == model.StatusApproved {
 			next := "Take your access within 24 hours."
 			if req.Query != nil {
-				next = "Run your query within 24 hours."
+				next = "leasegate runs your query now."
 			}
 			err = s.notify(ctx, req.ID, "Your request is approved. "+next, req.Requester.ID)
 		} else {
@@ -315,8 +324,7 @@ func (s *Service) RejectRequest(ctx context.Context, actor model.User, id string
 		return err
 	}
 	return s.inTx(ctx, func(ctx context.Context) error {
-		filter := bson.D{{Key: "status", Value: model.StatusPending}, {Key: "approvals", Value: bson.D{{Key: "$size", Value: len(req.Approvals)}}}}
-		if err := s.changeRequest(ctx, req.ID, filter, ended(model.StatusRejected, in.Reason)); err != nil {
+		if err := s.changeRequest(ctx, req.ID, atStep(len(req.Approvals)), ended(model.StatusRejected, in.Reason)); err != nil {
 			return err
 		}
 		if err := s.notify(ctx, req.ID, "Your request was rejected: "+in.Reason, req.Requester.ID); err != nil {
@@ -351,9 +359,9 @@ func (s *Service) CancelRequest(ctx context.Context, actor model.User, id string
 
 // request reads a request that the actor may see.
 func (s *Service) request(ctx context.Context, actor model.User, hex string) (viewer, model.Request, error) {
-	id, err := bson.ObjectIDFromHex(hex)
+	id, err := objectID(hex)
 	if err != nil {
-		return viewer{}, model.Request{}, errNotFound
+		return viewer{}, model.Request{}, err
 	}
 	v, err := s.viewer(ctx, actor)
 	if err != nil {
@@ -377,6 +385,11 @@ func (s *Service) changeRequest(ctx context.Context, id bson.ObjectID, filter, s
 		return errRequestChanged
 	}
 	return nil
+}
+
+// atStep matches a request that waits after this many approvals.
+func atStep(approvals int) bson.D {
+	return bson.D{{Key: "status", Value: model.StatusPending}, {Key: "approvals", Value: bson.D{{Key: "$size", Value: approvals}}}}
 }
 
 // ended is the change that closes a request.

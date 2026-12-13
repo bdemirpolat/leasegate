@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import { anyGroup } from '../../api/groups'
 import type { SavePolicyInput } from '../../api/policies'
 import { Muted } from '../../components/Muted'
 import styles from './PolicyStory.module.css'
@@ -24,7 +25,7 @@ export function PolicyStory({
         <li>
           <p>
             {p.agents ? 'An agent of someone in' : 'Someone in'}{' '}
-            <Value>{p.requesters.map(groupLabel).join(' or ')}</Value>{' '}
+            <Value>{anyGroup(p.requesters, groupLabel)}</Value>{' '}
             {p.queries ? 'writes one exact query for' : 'asks for access to'}{' '}
             <Value>{clusterName}</Value> and writes a reason.
           </p>
@@ -40,8 +41,8 @@ export function PolicyStory({
           <li key={i}>
             <p>
               {i === 0 ? 'The request goes to' : 'After that, it goes to'}{' '}
-              <Value>{step.approvers.map(groupLabel).join(' or ')}</Value>. One
-              person must approve
+              <Value>{anyGroup(step.approvers, groupLabel)}</Value>. One person
+              must approve
               {step.require_code && ' with a 6-digit code'}.
               {step.allow_agents &&
                 ' An approver can also let their agent do this.'}
@@ -51,12 +52,12 @@ export function PolicyStory({
         {p.queries ? (
           <li>
             <p>
-              After the {p.steps.length > 1 && 'last '}approval, the person who
-              asked runs the query, once, within 24 hours.
+              After the {p.steps.length > 1 && 'last '}approval, leasegate runs
+              the query by itself, once.
             </p>
             <Muted>
-              Only they see the result, and leasegate does not save it. Nobody
-              gets a password.
+              Only the person who asked sees the result, and it is deleted after
+              a short time. Nobody gets a password.
             </Muted>
           </li>
         ) : p.agents === 'query' ? (

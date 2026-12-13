@@ -26,7 +26,7 @@ test('an admin turns email on and sees why a test failed', async () => {
   await user.type(screen.getByLabelText('User name'), 'jit')
   await user.type(screen.getByLabelText('Password'), 'mail-password')
   await user.type(screen.getByLabelText('Sender'), 'jit@example.com')
-  await user.click(screen.getByRole('button', { name: 'Save' }))
+  await user.click(screen.getByRole('button', { name: 'Save email' }))
 
   await screen.findByText('Email is on.')
   expect(sent[0]).toMatchObject({ port: 587, tls: 'starttls' })

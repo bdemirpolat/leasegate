@@ -1,6 +1,9 @@
 import { useState } from 'react'
 import type { Me } from '../../api/auth'
-import { useAuthenticator, type NewAuthenticator } from '../../api/me'
+import {
+  useAuthenticator,
+  type NewAuthenticator,
+} from '../../api/authenticator'
 import { Badge } from '../../components/Badge'
 import { Loaded } from '../../components/Loaded'
 import { Muted } from '../../components/Muted'

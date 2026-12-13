@@ -2,7 +2,6 @@ package service
 
 import (
 	"context"
-	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
 	"errors"
@@ -13,7 +12,6 @@ import (
 	"strings"
 
 	"go.mongodb.org/mongo-driver/v2/bson"
-	"go.mongodb.org/mongo-driver/v2/mongo/options"
 
 	"github.com/bdemirpolat/leasegate/internal/model"
 	"github.com/bdemirpolat/leasegate/internal/secret"
@@ -66,8 +64,8 @@ type SaveOTelInput struct {
 }
 
 func (s *Service) monitoring(ctx context.Context) (model.Monitoring, error) {
-	doc, err := findOne[model.Monitoring](ctx, s.db.Collection(model.SettingsCollection), model.MonitoringID)
-	if errors.Is(err, errNotFound) {
+	doc, found, err := readSetting[model.Monitoring](ctx, s, model.MonitoringID)
+	if err == nil && !found {
 		return model.Monitoring{ID: model.MonitoringID, OTel: model.OTel{Metrics: true, Traces: true, SamplePercent: defaultSamplePercent}}, nil
 	}
 	return doc, err
@@ -77,15 +75,7 @@ func (s *Service) monitoring(ctx context.Context) (model.Monitoring, error) {
 func (s *Service) saveMonitoring(ctx context.Context, actor model.User, doc model.Monitoring, details string) error {
 	event := byUser(actor, model.ActionMonitoringChanged)
 	event.Details = details
-	err := s.inTx(ctx, func(ctx context.Context) error {
-		_, err := s.db.Collection(model.SettingsCollection).ReplaceOne(ctx, bson.D{{Key: "_id", Value: model.MonitoringID}}, doc,
-			options.Replace().SetUpsert(true))
-		if err != nil {
-			return fmt.Errorf("save monitoring settings: %w", err)
-		}
-		return s.audit(ctx, event)
-	})
-	if err != nil {
+	if err := s.saveSetting(ctx, model.MonitoringID, doc, event); err != nil {
 		return err
 	}
 	return s.applyMonitoring(ctx, doc) // the other servers read it soon
@@ -119,7 +109,7 @@ func (s *Service) SaveMonitoring(ctx context.Context, actor model.User, in SaveM
 	}
 	doc.PageOn, doc.MetricsOn = in.PageOn, in.MetricsOn
 	if doc.PasswordOf == nil && (in.PageOn || in.MetricsOn) {
-		out.Password, doc.PasswordOf = newMonitorPassword()
+		out.Password, doc.PasswordOf = newToken()
 	}
 	err = s.saveMonitoring(ctx, actor, doc, fmt.Sprintf("page: %t, metrics: %t", in.PageOn, in.MetricsOn))
 	return out, err
@@ -135,14 +125,8 @@ func (s *Service) NewMonitorPassword(ctx context.Context, actor model.User) (Mon
 	if err != nil {
 		return out, err
 	}
-	out.Password, doc.PasswordOf = newMonitorPassword()
+	out.Password, doc.PasswordOf = newToken()
 	return out, s.saveMonitoring(ctx, actor, doc, "new password")
-}
-
-func newMonitorPassword() (string, []byte) {
-	password := rand.Text()
-	hash := sha256.Sum256([]byte(password))
-	return password, hash[:]
 }
 
 // SaveOTel changes where data is sent.

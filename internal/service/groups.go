@@ -59,7 +59,7 @@ func (s *Service) ListGroups(ctx context.Context, actor model.User) ([]Group, er
 // GroupLabels returns readable names for the groups whose ID is not readable:
 // synced groups have the ID of the IdP. Every logged-in user may read them,
 // because policies and requests show who approves.
-func (s *Service) GroupLabels(ctx context.Context) (map[string]string, error) {
+func (s *Service) GroupLabels(ctx context.Context, _ model.User) (map[string]string, error) {
 	docs, err := find[model.Group](ctx, s.db.Collection(model.GroupCollection), bson.D{},
 		options.Find().SetProjection(bson.D{{Key: "members", Value: 0}}).SetSort(bson.D{{Key: "_id", Value: 1}}))
 	if err != nil {

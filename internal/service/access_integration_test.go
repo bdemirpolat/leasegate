@@ -401,7 +401,7 @@ func TestLostRights(t *testing.T) {
 		}},
 		{"IdP turned off", func(ctx context.Context, c *company) error {
 			c.admin.IDPID = "partner" // an admin cannot turn off their own IdP
-			return c.SetIDPEnabled(ctx, c.admin, "acme", false)
+			return c.SetIDPEnabled(ctx, c.admin, "acme", SetIDPEnabledInput{Enabled: new(false)})
 		}},
 	}
 	for _, tt := range tests {

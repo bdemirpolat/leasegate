@@ -1,5 +1,6 @@
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { http, HttpResponse } from 'msw'
 import { expect, test } from 'vitest'
 import { authHandlers } from '../../api/auth.mocks'
 import type { Policy } from '../../api/policies'
@@ -66,6 +67,31 @@ test('a developer asks for access', async () => {
       reason: 'ticket 1',
     },
   ])
+})
+
+test('a request sent again keeps its key until it changes', async () => {
+  const user = userEvent.setup()
+  open('/requests/new', { access: [policy] })
+  const keys: (string | null)[] = []
+  server.use(
+    // The answer is lost every time, so the user sends again.
+    http.post('/api/requests', ({ request }) => {
+      keys.push(request.headers.get('Idempotency-Key'))
+      return HttpResponse.error()
+    }),
+  )
+  await user.click(await screen.findByLabelText('shop.orders'))
+  await user.type(screen.getByLabelText('Reason'), 'ticket 1')
+  const send = screen.getByRole('button', { name: 'Send request' })
+  await user.click(send)
+  await screen.findByRole('alert')
+  await user.click(send)
+  await waitFor(() => expect(keys).toHaveLength(2))
+  await user.type(screen.getByLabelText('Reason'), ' again')
+  await user.click(send)
+  await waitFor(() => expect(keys).toHaveLength(3))
+  expect(keys[1]).toBe(keys[0])
+  expect(keys[2]).not.toBe(keys[0])
 })
 
 test('an approver needs the right code', async () => {

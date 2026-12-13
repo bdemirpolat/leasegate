@@ -34,7 +34,12 @@ var indexes = map[string][]mongo.IndexModel{
 	model.PolicyCollection: {
 		{Keys: bson.D{{Key: "cluster_id", Value: 1}, {Key: "name", Value: 1}}, Options: options.Index().SetUnique(true)},
 	},
+	model.ResultCollection: {
+		{Keys: bson.D{{Key: "expires_at", Value: 1}}, Options: options.Index().SetExpireAfterSeconds(0)},
+	},
 	model.RequestCollection: {
+		{Keys: bson.D{{Key: "status", Value: 1}},
+			Options: options.Index().SetPartialFilterExpression(bson.D{{Key: "query", Value: bson.D{{Key: "$exists", Value: true}}}})},
 		{Keys: bson.D{{Key: "requester.id", Value: 1}, {Key: "_id", Value: -1}}},
 		{Keys: bson.D{{Key: "requester.id", Value: 1}, {Key: "idempotency_key", Value: 1}},
 			Options: options.Index().SetUnique(true).SetPartialFilterExpression(bson.D{{Key: "idempotency_key", Value: bson.D{{Key: "$type", Value: "string"}}}})},

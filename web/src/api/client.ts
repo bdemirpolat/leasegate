@@ -1,5 +1,7 @@
 // The only code that calls fetch. Pages use the hooks in api/<area>.ts.
 
+import { plural } from '../lib/plural'
+
 /** An error response from the server: `{ code, message }` with a status. */
 export class ApiError extends Error {
   readonly status: number
@@ -53,10 +55,10 @@ function rateLimitMessage(retryAfter: string | null): string {
     const secs = Number(retryAfter.trim())
     if (secs > 0) {
       if (secs < 60) {
-        return `Too many requests. Try again in ${secs} ${secs === 1 ? 'second' : 'seconds'}.`
+        return `Too many requests. Try again in ${plural(secs, 'second')}.`
       }
       const mins = Math.ceil(secs / 60)
-      return `Too many requests. Try again in ${mins} ${mins === 1 ? 'minute' : 'minutes'}.`
+      return `Too many requests. Try again in ${plural(mins, 'minute')}.`
     }
   }
   return 'Too many requests. Please try again shortly.'

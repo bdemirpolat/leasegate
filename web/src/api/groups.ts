@@ -36,6 +36,11 @@ export function useGroupLabel() {
   return (id: string) => data?.[id] ?? id
 }
 
+/** "A or B": one person of one of these groups is enough. */
+export function anyGroup(ids: string[], label: (id: string) => string) {
+  return ids.map(label).join(' or ')
+}
+
 /** Explains the labels of groupOptions. */
 export const groupHint =
   'Groups that start with local/ were made in leasegate. The others come from your identity provider.'

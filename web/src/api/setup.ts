@@ -1,4 +1,5 @@
-import { useMutation, useQuery } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
+import { useChange } from './change'
 import { api } from './client'
 
 /** An enabled identity provider: one login button. */
@@ -34,13 +35,9 @@ export type RepairIdPInput = {
 
 /** Changes the client of an IdP with a repair token from the server. */
 export function useRepairIdP() {
-  return useMutation({
-    mutationFn: (input: RepairIdPInput) => api.post('/api/repair', input),
-  })
+  return useChange((input: RepairIdPInput) => api.post('/api/repair', input))
 }
 
 export function useVerifySetupToken() {
-  return useMutation({
-    mutationFn: (token: string) => api.post('/api/setup/verify', { token }),
-  })
+  return useChange((token: string) => api.post('/api/setup/verify', { token }))
 }

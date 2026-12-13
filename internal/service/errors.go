@@ -140,6 +140,8 @@ var (
 		Code: "write_uri", Message: "A write connection string is only for Atlas, together with the read one."}
 	errWriteServers = &Error{Status: http.StatusBadRequest,
 		Code: "write_servers", Message: "Both connection strings must name the same servers."}
+	errResultGone = &Error{Status: http.StatusNotFound, Code: "result_deleted",
+		Message: "The result was deleted. Ask again if you still need it."}
 	errAtlasQueriesOnly = &Error{Status: http.StatusBadRequest,
 		Code: "atlas_queries_only", Message: "An Atlas database gives no temporary users. Choose queries."}
 	errNoWriteUser = &Error{Status: http.StatusBadRequest,

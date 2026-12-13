@@ -1,21 +1,11 @@
 import { useState } from 'react'
-import { useNavigate } from 'react-router'
-import { useGroupLabel } from '../../api/groups'
-import {
-  accessLabels,
-  useAccess,
-  type Access,
-  type Policy,
-} from '../../api/policies'
-import { useCreateRequest } from '../../api/requests'
-import { Alert } from '../../components/Alert'
-import { Button } from '../../components/Button'
+import { useAccess, type Access, type Policy } from '../../api/policies'
+import { AccessField } from '../../components/AccessField'
 import { Choices } from '../../components/Choices'
 import { Field } from '../../components/Field'
-import { Form, FormButtons } from '../../components/Form'
-import { InfoBox } from '../../components/InfoBox'
 import { Loaded } from '../../components/Loaded'
 import { Page, Panel } from '../../components/Page'
+import { AskForm } from './AskForm'
 import { QueryForm } from './QueryForm'
 
 /** Asks for access with one of the policies the user may use. */
@@ -61,46 +51,21 @@ export function NewRequestPage() {
 }
 
 function RequestForm({ policy }: { policy: Policy }) {
-  const create = useCreateRequest()
-  const groupLabel = useGroupLabel()
-  const navigate = useNavigate()
   const only = policy.resources.length === 1
   const [resources, setResources] = useState(only ? policy.resources : [])
   const [access, setAccess] = useState<Access>('read')
   const [minutes, setMinutes] = useState(
     String(Math.min(60, policy.max_minutes)),
   )
-  const [reason, setReason] = useState('')
-  const [idempotencyKey] = useState(() => crypto.randomUUID())
 
   return (
-    <Form
-      onSubmit={() =>
-        create.mutate(
-          {
-            input: {
-              policy_id: policy.id,
-              resources,
-              access,
-              minutes: Number(minutes),
-              reason: reason.trim(),
-            },
-            idempotencyKey,
-          },
-          { onSuccess: (r) => void navigate(`/requests/${r.id}`) },
-        )
-      }
+    <AskForm
+      policy={policy}
+      what="request"
+      then="you take the access and get a temporary MongoDB user."
+      disabled={resources.length === 0}
+      fields={() => ({ resources, access, minutes: Number(minutes) })}
     >
-      <InfoBox>
-        Your request goes to{' '}
-        <strong>
-          {policy.steps
-            .map((s) => s.approvers.map(groupLabel).join(' or '))
-            .join(', then to ')}
-        </strong>
-        . After the {policy.steps.length > 1 && 'last '}approval you take the
-        access and get a temporary MongoDB user.
-      </InfoBox>
       <Choices
         label="Collections"
         options={policy.resources.map((r) => ({ value: r, label: r }))}
@@ -109,20 +74,7 @@ function RequestForm({ policy }: { policy: Policy }) {
         hint="Choose only what you need."
       />
       {policy.access === 'write' && (
-        <Field label="Access">
-          {(control) => (
-            <select
-              {...control}
-              value={access}
-              onChange={(e) =>
-                setAccess(e.target.value === 'write' ? 'write' : 'read')
-              }
-            >
-              <option value="read">{accessLabels.read}</option>
-              <option value="write">{accessLabels.write}</option>
-            </select>
-          )}
-        </Field>
+        <AccessField value={access} onChange={setAccess} />
       )}
       <Field
         label="Minutes"
@@ -140,30 +92,6 @@ function RequestForm({ policy }: { policy: Policy }) {
           />
         )}
       </Field>
-      <Field label="Reason" hint="The approvers see this.">
-        {(control) => (
-          <textarea
-            {...control}
-            value={reason}
-            onChange={(e) => setReason(e.target.value)}
-            rows={3}
-            maxLength={500}
-            required
-          />
-        )}
-      </Field>
-      {create.error && <Alert>{create.error.message}</Alert>}
-      <FormButtons>
-        <Button
-          type="submit"
-          disabled={create.isPending || resources.length === 0}
-        >
-          Send request
-        </Button>
-        <Button variant="secondary" to="/">
-          Cancel
-        </Button>
-      </FormButtons>
-    </Form>
+    </AskForm>
   )
 }

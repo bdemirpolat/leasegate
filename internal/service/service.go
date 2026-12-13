@@ -3,6 +3,8 @@ package service
 
 import (
 	"context"
+	"crypto/rand"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -126,6 +128,47 @@ func (s *Service) inTx(ctx context.Context, fn func(ctx context.Context) error) 
 }
 
 type txEventsKey struct{}
+
+// objectID reads an id from a URL or a form. A bad one is not found.
+func objectID(hex string) (bson.ObjectID, error) {
+	id, err := bson.ObjectIDFromHex(hex)
+	if err != nil {
+		return bson.NilObjectID, errNotFound
+	}
+	return id, nil
+}
+
+// newToken makes a random token and the hash that is stored for it.
+func newToken() (string, []byte) {
+	token := rand.Text()
+	return token, tokenHash(token)
+}
+
+func tokenHash(token string) []byte {
+	hash := sha256.Sum256([]byte(token))
+	return hash[:]
+}
+
+// readSetting reads a settings document. found is false when it was never saved.
+func readSetting[T any](ctx context.Context, s *Service, id string) (doc T, found bool, err error) {
+	doc, err = findOne[T](ctx, s.db.Collection(model.SettingsCollection), id)
+	if errors.Is(err, errNotFound) {
+		return doc, false, nil
+	}
+	return doc, err == nil, err
+}
+
+// saveSetting replaces a settings document, with its audit event.
+func (s *Service) saveSetting(ctx context.Context, id string, doc any, event model.AuditEvent) error {
+	return s.inTx(ctx, func(ctx context.Context) error {
+		_, err := s.db.Collection(model.SettingsCollection).ReplaceOne(ctx, bson.D{{Key: "_id", Value: id}}, doc,
+			options.Replace().SetUpsert(true))
+		if err != nil {
+			return fmt.Errorf("save %s settings: %w", id, err)
+		}
+		return s.audit(ctx, event)
+	})
+}
 
 // byName sorts a list by its name field.
 var byName = options.Find().SetSort(bson.D{{Key: "name", Value: 1}})

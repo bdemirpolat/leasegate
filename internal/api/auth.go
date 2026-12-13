@@ -121,12 +121,12 @@ func (h *Handler) Logout(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	h.clearCookie(w, sessionCookie, "/")
-	w.WriteHeader(http.StatusNoContent)
+	h.reply(w, r, nil, nil)
 }
 
 // Me returns the logged-in user.
 func (h *Handler) Me(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, service.MeOf(currentUser(r)))
+	h.reply(w, r, service.MeOf(currentUser(r)), nil)
 }
 
 // loginFailed sends the browser back to the web app with an error code.

@@ -60,9 +60,9 @@ func (s *Service) ListAudit(ctx context.Context, actor model.User, before string
 		filter = append(filter, bson.E{Key: "cluster_id", Value: bson.D{{Key: "$in", Value: clusterIDs(clusters)}}})
 	}
 	if before != "" {
-		id, err := bson.ObjectIDFromHex(before)
+		id, err := objectID(before)
 		if err != nil {
-			return nil, errNotFound
+			return nil, err
 		}
 		filter = append(filter, bson.E{Key: "_id", Value: bson.D{{Key: "$lt", Value: id}}})
 	}

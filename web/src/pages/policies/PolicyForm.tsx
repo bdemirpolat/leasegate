@@ -7,7 +7,6 @@ import {
   useGroups,
 } from '../../api/groups'
 import {
-  accessLabels,
   policyUse,
   policyUseLabels,
   useSavePolicy,
@@ -17,6 +16,7 @@ import {
   type SavePolicyInput,
   type PolicyUse,
 } from '../../api/policies'
+import { AccessField } from '../../components/AccessField'
 import { Alert } from '../../components/Alert'
 import { Button } from '../../components/Button'
 import { Checkbox, Choices } from '../../components/Choices'
@@ -180,25 +180,11 @@ export function PolicyForm({ policy, clusters, onClose }: Props) {
               )}
             </Field>
             <div className={styles.columns}>
-              <Field label="Access">
-                {(control) => (
-                  <select
-                    {...control}
-                    value={access}
-                    onChange={(e) =>
-                      setAccess(e.target.value === 'write' ? 'write' : 'read')
-                    }
-                  >
-                    <option value="read">{accessLabels.read}</option>
-                    <option
-                      value="write"
-                      disabled={cluster && !cluster.can_write}
-                    >
-                      {accessLabels.write}
-                    </option>
-                  </select>
-                )}
-              </Field>
+              <AccessField
+                value={access}
+                onChange={setAccess}
+                canWrite={cluster?.can_write ?? true}
+              />
               {!queries && (
                 <Field label="Longest time in minutes">
                   {(control) => (

@@ -170,18 +170,18 @@ func (s *Service) sealServiceAccount(key, idpID string) ([]byte, error) {
 
 // SetIDPEnabled turns logins with an IdP on or off. Turning it off also ends
 // the sessions of its users.
-func (s *Service) SetIDPEnabled(ctx context.Context, actor model.User, id string, enabled bool) error {
+func (s *Service) SetIDPEnabled(ctx context.Context, actor model.User, id string, in SetIDPEnabledInput) error {
 	if !actor.IsAdmin {
 		return errForbidden
 	}
 	if id == model.LocalIDP {
 		return errSetByServer
 	}
-	if !enabled && id == actor.IDPID {
+	if !*in.Enabled && id == actor.IDPID {
 		return errOwnIDP
 	}
 	err := s.inTx(ctx, func(ctx context.Context) error {
-		if enabled {
+		if *in.Enabled {
 			return s.changeIDP(ctx, byUser(actor, ""), id, model.ActionIDPEnabled, bson.D{{Key: "enabled", Value: true}})
 		}
 		return s.disableIDP(ctx, byUser(actor, ""), id)
@@ -198,10 +198,8 @@ func (s *Service) disableIDP(ctx context.Context, event model.AuditEvent, id str
 	if err := s.changeIDP(ctx, event, id, model.ActionIDPDisabled, bson.D{{Key: "enabled", Value: false}}); err != nil {
 		return err
 	}
-	for _, c := range []string{model.SessionCollection, model.AgentKeyCollection} {
-		if _, err := s.db.Collection(c).DeleteMany(ctx, bson.D{{Key: "idp_id", Value: id}}); err != nil {
-			return fmt.Errorf("delete %s of IdP %s: %w", c, id, err)
-		}
+	if _, err := s.endLogins(ctx, bson.D{{Key: "idp_id", Value: id}}); err != nil {
+		return err
 	}
 	return s.endAccess(ctx, bson.D{{Key: "requester.idp_id", Value: id}}, "The identity provider was turned off.")
 }

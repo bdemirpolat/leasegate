@@ -31,9 +31,12 @@ reason, an approval, an end time and a line in the audit log.
    queries. Open connections stop working too.
 
 A policy can also be for **one query at a time**: the developer writes the
-exact query, the approvers see it and approve, and the developer runs it, once.
-leasegate runs it, and only the developer sees the result. It is not saved, and
-nobody gets a password.
+exact query, and the approvers see it and approve. After the last approval
+leasegate runs it, once. Only the developer sees what MongoDB returned, or its
+error. Nobody gets a password.
+
+That result is kept encrypted for a short time (30 minutes, an admin can change
+it), then deleted.
 
 ## MongoDB Atlas
 
@@ -149,6 +152,8 @@ Good to know:
 - TLS is required to managed databases, unless an admin turns it off.
 - Temporary passwords are shown once and never stored.
 - Logs hold no passwords, tokens or connection strings.
+- Results of approved queries are stored encrypted, shown only to the person
+  who asked, and deleted after a short time.
 - Password accounts (if turned on) always need a 6-digit code to log in. This
   has had no outside security review.
 
@@ -156,6 +161,10 @@ Good to know:
 it cannot read data by itself, but it can create users and give them any
 right. On Atlas, the users you give it can read, and write if you add a write
 user.
+
+CI checks the Go and npm packages for known vulnerabilities on every change
+and once a week, and Dependabot proposes updates. To report a problem, see
+[SECURITY.md](SECURITY.md).
 
 The design and its reasons are in [docs/design.md](docs/design.md).
 

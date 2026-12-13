@@ -14,6 +14,7 @@ import { Checkbox, Choices } from '../../components/Choices'
 import { Dialog } from '../../components/Dialog'
 import { Field } from '../../components/Field'
 import { Form, FormButtons } from '../../components/Form'
+import { IdField } from '../../components/IdField'
 import { Muted } from '../../components/Muted'
 import styles from './ClusterForm.module.css'
 
@@ -89,27 +90,7 @@ export function ClusterForm({ cluster, onClose }: Props) {
             />
           )}
         </Field>
-        {adding && (
-          <Field
-            label="ID"
-            hint="Small letters and digits. It cannot be changed later."
-          >
-            {(control) => (
-              <input
-                {...control}
-                value={id}
-                onChange={(e) => setID(e.target.value.trim().toLowerCase())}
-                placeholder="shop"
-                required
-                pattern="[a-z0-9]+"
-                title="Small letters and digits only"
-                maxLength={30}
-                autoComplete="off"
-                spellCheck={false}
-              />
-            )}
-          </Field>
-        )}
+        {adding && <IdField value={id} onChange={setID} placeholder="shop" />}
         {adding && (
           <Field
             label="Type"

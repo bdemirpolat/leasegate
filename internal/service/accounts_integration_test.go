@@ -137,17 +137,17 @@ func TestPasswordLogin(t *testing.T) {
 	devApp, devSession := accept(linkToken(again), "a third pass phrase")
 
 	off, on := false, true
-	if err := svc.SetUserEnabled(ctx, admin, admin.ID.Hex(), off); !errors.Is(err, errOwnAccount) {
+	if err := svc.SetUserEnabled(ctx, admin, admin.ID.Hex(), SetUserEnabledInput{Enabled: &off}); !errors.Is(err, errOwnAccount) {
 		t.Fatalf("turning off the own account: error = %v", err)
 	}
-	if err := svc.SetUserEnabled(ctx, admin, dev.ID.Hex(), off); err != nil {
+	if err := svc.SetUserEnabled(ctx, admin, dev.ID.Hex(), SetUserEnabledInput{Enabled: &off}); err != nil {
 		t.Fatalf("SetUserEnabled(false) error = %v", err)
 	}
 	if _, err := svc.UserBySession(ctx, devSession.Token); !errors.Is(err, ErrNotAuthenticated) {
 		t.Fatalf("session of a turned off account: error = %v", err)
 	}
 	mustFail("dev@example.com", "a third pass phrase", code(devApp))
-	if err := svc.SetUserEnabled(ctx, admin, dev.ID.Hex(), on); err != nil {
+	if err := svc.SetUserEnabled(ctx, admin, dev.ID.Hex(), SetUserEnabledInput{Enabled: &on}); err != nil {
 		t.Fatalf("SetUserEnabled(true) error = %v", err)
 	}
 	if _, err := login("dev@example.com", "a third pass phrase", code(devApp)); err != nil {

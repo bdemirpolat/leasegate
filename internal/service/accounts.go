@@ -218,10 +218,9 @@ func (s *Service) LoginWithPassword(ctx context.Context, in PasswordLoginInput) 
 		return none, err
 	}
 	if app.Secret == nil {
-		token := rand.Text()
-		hash := sha256.Sum256([]byte(token))
+		token, hash := newToken()
 		_, err := s.db.Collection(model.PasswordCollection).UpdateOne(ctx, bson.D{{Key: "_id", Value: user.ID}},
-			bson.D{{Key: "$set", Value: bson.D{{Key: "invite_hash", Value: hash[:]}, {Key: "invite_expires", Value: s.now().Add(enrollLifetime)}}}})
+			bson.D{{Key: "$set", Value: bson.D{{Key: "invite_hash", Value: hash}, {Key: "invite_expires", Value: s.now().Add(enrollLifetime)}}}})
 		if err != nil {
 			return none, fmt.Errorf("save enroll token: %w", err)
 		}
@@ -300,7 +299,7 @@ func (s *Service) AcceptInvite(ctx context.Context, in AcceptInviteInput) (NewSe
 		res, err := s.db.Collection(model.PasswordCollection).UpdateOne(ctx,
 			bson.D{{Key: "_id", Value: user.ID}, {Key: "invite_hash", Value: account.InviteHash}, {Key: "off", Value: false}},
 			bson.D{
-				{Key: "$set", Value: bson.D{{Key: "hash", Value: hash}, {Key: "salt", Value: salt}, {Key: "iterations", Value: passwordIterations}}},
+				{Key: "$set", Value: passwordSet(salt, hash)},
 				{Key: "$unset", Value: bson.D{{Key: "invite_hash", Value: ""}, {Key: "invite_expires", Value: ""}}},
 			})
 		if err != nil {
@@ -310,10 +309,7 @@ func (s *Service) AcceptInvite(ctx context.Context, in AcceptInviteInput) (NewSe
 			return errInviteInvalid
 		}
 		_, err = s.db.Collection(model.AuthenticatorCollection).UpdateOne(ctx, bson.D{{Key: "_id", Value: user.ID}},
-			bson.D{
-				{Key: "$set", Value: bson.D{{Key: "secret", Value: app.PendingSecret}, {Key: "last_step", Value: step}, {Key: "tries", Value: 0}}},
-				{Key: "$unset", Value: bson.D{{Key: "pending_secret", Value: ""}, {Key: "locked_until", Value: ""}}},
-			})
+			connectApp(app.PendingSecret, step))
 		if err != nil {
 			return fmt.Errorf("connect authenticator: %w", err)
 		}
@@ -349,11 +345,10 @@ func (s *Service) ChangePassword(ctx context.Context, actor model.User, session 
 	if err != nil {
 		return err
 	}
-	current := sha256.Sum256([]byte(session))
 	return s.inTx(ctx, func(ctx context.Context) error {
 		res, err := s.db.Collection(model.PasswordCollection).UpdateOne(ctx,
 			bson.D{{Key: "_id", Value: actor.ID}, {Key: "hash", Value: account.Hash}},
-			bson.D{{Key: "$set", Value: bson.D{{Key: "hash", Value: hash}, {Key: "salt", Value: salt}, {Key: "iterations", Value: passwordIterations}}}})
+			bson.D{{Key: "$set", Value: passwordSet(salt, hash)}})
 		if err != nil {
 			return fmt.Errorf("change password: %w", err)
 		}
@@ -361,7 +356,7 @@ func (s *Service) ChangePassword(ctx context.Context, actor model.User, session 
 			return errWrongPassword // changed at the same moment
 		}
 		_, err = s.db.Collection(model.SessionCollection).DeleteMany(ctx,
-			bson.D{{Key: "user_id", Value: actor.ID}, {Key: "_id", Value: bson.D{{Key: "$ne", Value: current[:]}}}})
+			bson.D{{Key: "user_id", Value: actor.ID}, {Key: "_id", Value: bson.D{{Key: "$ne", Value: tokenHash(session)}}}})
 		if err != nil {
 			return fmt.Errorf("end other sessions: %w", err)
 		}
@@ -410,7 +405,7 @@ func (s *Service) ResetLogin(ctx context.Context, actor model.User, id string) (
 		if _, err := s.db.Collection(model.AuthenticatorCollection).DeleteOne(ctx, bson.D{{Key: "_id", Value: user.ID}}); err != nil {
 			return fmt.Errorf("reset authenticator: %w", err)
 		}
-		if err := s.endLogins(ctx, user.ID); err != nil {
+		if _, err := s.endLogins(ctx, bson.D{{Key: "user_id", Value: user.ID}}); err != nil {
 			return err
 		}
 		event := byUser(actor, model.ActionLoginReset)
@@ -422,21 +417,21 @@ func (s *Service) ResetLogin(ctx context.Context, actor model.User, id string) (
 
 // SetUserEnabled turns a password account on or off. Off ends the sessions,
 // agent keys and temporary users of the person at once.
-func (s *Service) SetUserEnabled(ctx context.Context, actor model.User, id string, enabled bool) error {
+func (s *Service) SetUserEnabled(ctx context.Context, actor model.User, id string, in SetUserEnabledInput) error {
 	user, err := s.otherAccount(ctx, actor, id)
 	if err != nil {
 		return err
 	}
 	err = s.inTx(ctx, func(ctx context.Context) error {
 		_, err := s.db.Collection(model.PasswordCollection).UpdateOne(ctx, bson.D{{Key: "_id", Value: user.ID}},
-			bson.D{{Key: "$set", Value: bson.D{{Key: "off", Value: !enabled}}}})
+			bson.D{{Key: "$set", Value: bson.D{{Key: "off", Value: !*in.Enabled}}}})
 		if err != nil {
 			return fmt.Errorf("change account: %w", err)
 		}
 		action := model.ActionUserEnabled
-		if !enabled {
+		if !*in.Enabled {
 			action = model.ActionUserDisabled
-			if err := s.endLogins(ctx, user.ID); err != nil {
+			if _, err := s.endLogins(ctx, bson.D{{Key: "user_id", Value: user.ID}}); err != nil {
 				return err
 			}
 			if err := s.endAccess(ctx, bson.D{{Key: "requester.id", Value: user.ID}}, "The account was turned off."); err != nil {
@@ -469,16 +464,6 @@ func (s *Service) otherAccount(ctx context.Context, actor model.User, id string)
 	return user, err
 }
 
-// endLogins ends the sessions and agent keys of a user. Call it inside inTx.
-func (s *Service) endLogins(ctx context.Context, userID bson.ObjectID) error {
-	for _, c := range []string{model.SessionCollection, model.AgentKeyCollection} {
-		if _, err := s.db.Collection(c).DeleteMany(ctx, bson.D{{Key: "user_id", Value: userID}}); err != nil {
-			return fmt.Errorf("delete %s of %s: %w", c, userID.Hex(), err)
-		}
-	}
-	return nil
-}
-
 // insertAccount saves a new user of the built-in provider. Call it inside inTx.
 func (s *Service) insertAccount(ctx context.Context, email, name string, admin bool, account model.Password) (model.User, error) {
 	user := model.User{ID: bson.NewObjectID(), IDPID: model.LocalIDP, Subject: strings.ToLower(email),
@@ -498,10 +483,9 @@ func (s *Service) insertAccount(ctx context.Context, email, name string, admin b
 }
 
 func (s *Service) newInvite() (model.Password, Invite) {
-	token := rand.Text()
-	hash := sha256.Sum256([]byte(token))
+	token, hash := newToken()
 	expires := s.now().Add(inviteLifetime)
-	return model.Password{InviteHash: hash[:], InviteExpires: expires},
+	return model.Password{InviteHash: hash, InviteExpires: expires},
 		Invite{Link: s.publicURL + "/invite#" + token, ExpiresAt: expires}
 }
 
@@ -511,9 +495,8 @@ func (s *Service) invited(ctx context.Context, token string) (model.Password, mo
 	if err := s.passwordLoginOn(ctx); err != nil {
 		return account, model.User{}, err
 	}
-	hash := sha256.Sum256([]byte(token))
 	err := s.db.Collection(model.PasswordCollection).FindOne(ctx, bson.D{
-		{Key: "invite_hash", Value: hash[:]}, {Key: "off", Value: false},
+		{Key: "invite_hash", Value: tokenHash(token)}, {Key: "off", Value: false},
 		{Key: "invite_expires", Value: bson.D{{Key: "$gt", Value: s.now()}}},
 	}).Decode(&account)
 	if errors.Is(err, mongo.ErrNoDocuments) {
@@ -574,6 +557,11 @@ func (s *Service) pbkdf2(ctx context.Context, password string, salt []byte, iter
 		return nil, fmt.Errorf("hash password: %w", err)
 	}
 	return hash, nil
+}
+
+// passwordSet are the stored fields of a new password.
+func passwordSet(salt, hash []byte) bson.D {
+	return bson.D{{Key: "hash", Value: hash}, {Key: "salt", Value: salt}, {Key: "iterations", Value: passwordIterations}}
 }
 
 // weakPassword is true for a very common password, one repeated character or

@@ -5,6 +5,7 @@ import (
 	"context"
 	"os"
 	"regexp"
+	"strconv"
 	"testing"
 
 	"go.mongodb.org/mongo-driver/v2/mongo"
@@ -36,10 +37,12 @@ func Config(t *testing.T) config.Config {
 		t.Fatal("LEASEGATE_TEST_URI is not set; start MongoDB with `docker compose up -d --wait` and set " +
 			"LEASEGATE_TEST_URI=mongodb://root:root@localhost:27017/?replicaSet=rs0")
 	}
+	// The process ID keeps two test runs on one MongoDB apart.
 	name := "test_" + unsafeChars.ReplaceAllString(t.Name(), "_")
-	if len(name) > 60 {
-		name = name[:60]
+	if len(name) > 50 {
+		name = name[:50]
 	}
+	name += "_" + strconv.Itoa(os.Getpid())
 	t.Cleanup(func() {
 		client, err := mongo.Connect(options.Client().ApplyURI(uri))
 		if err != nil {

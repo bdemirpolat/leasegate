@@ -1,6 +1,6 @@
 import { Link, NavLink, Outlet } from 'react-router'
 import { useLogout, type Me } from '../api/auth'
-import { useNotifications } from '../api/me'
+import { useNotifications } from '../api/notifications'
 import { Alert } from './Alert'
 import { Button } from './Button'
 import styles from './Layout.module.css'

@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useState } from 'react'
 import { loginURL } from '../../api/auth'
 import { ApiError } from '../../api/client'
 import { useSetupIdP } from '../../api/idps'
@@ -7,6 +7,7 @@ import { Alert } from '../../components/Alert'
 import { Button } from '../../components/Button'
 import { CenteredCard } from '../../components/CenteredCard'
 import { Field } from '../../components/Field'
+import { Form } from '../../components/Form'
 import { IdPForm } from '../../components/IdPForm'
 import styles from './SetupPage.module.css'
 
@@ -51,17 +52,11 @@ function TokenStep({ onDone }: { onDone: () => void }) {
   const [token, setToken] = useState('')
   const verify = useVerifySetupToken()
 
-  function submit(e: FormEvent) {
-    e.preventDefault()
-    verify.mutate(token.trim(), { onSuccess: onDone })
-  }
-
   return (
-    <form className={styles.form} onSubmit={submit}>
+    <Form onSubmit={() => verify.mutate(token.trim(), { onSuccess: onDone })}>
       <p>
         Enter the setup token. The server writes it to its log when it starts.
       </p>
-      {verify.error && <Alert>{verify.error.message}</Alert>}
       <Field label="Setup token">
         {(control) => (
           <input
@@ -76,10 +71,11 @@ function TokenStep({ onDone }: { onDone: () => void }) {
           />
         )}
       </Field>
+      {verify.error && <Alert>{verify.error.message}</Alert>}
       <Button type="submit" disabled={verify.isPending}>
         Continue
       </Button>
-    </form>
+    </Form>
   )
 }
 

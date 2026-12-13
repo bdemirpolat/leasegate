@@ -1,4 +1,5 @@
-# Local development and integration tests. All credentials here are for local use only.
+# Local development and integration tests. All credentials here are for local use only,
+# so every port is open on this computer only (127.0.0.1).
 #
 # mongo: the metadata database, a single-node replica set with access control
 # on, so temporary users and transactions work as in production.
@@ -17,7 +18,7 @@ services:
   mongo: &mongo
     image: mongo:8.0
     ports:
-      - "27017:27017"
+      - "127.0.0.1:27017:27017"
     environment: &mongo-env
       MONGO_INITDB_ROOT_USERNAME: root
       MONGO_INITDB_ROOT_PASSWORD: root
@@ -48,7 +49,7 @@ services:
     <<: *mongo
     profiles: [demo]
     ports:
-      - "27018:27018"
+      - "127.0.0.1:27018:27018"
     environment:
       <<: *mongo-env
       PORT: 27018
@@ -61,7 +62,7 @@ services:
     <<: *mongo
     profiles: [demo]
     ports:
-      - "27019:27019"
+      - "127.0.0.1:27019:27019"
     environment:
       <<: *mongo-env
       PORT: 27019
@@ -79,7 +80,7 @@ services:
     init: true
     entrypoint: [bash, /start.sh, replset]
     ports:
-      - "27021-27023:27021-27023"
+      - "127.0.0.1:27021-27023:27021-27023"
     volumes:
       - ./dev/clusters/start.sh:/start.sh:ro
     healthcheck:
@@ -91,13 +92,13 @@ services:
     <<: *cluster
     entrypoint: [bash, /start.sh, sharded]
     ports:
-      - "27031-27034:27031-27034"
+      - "127.0.0.1:27031-27034:27031-27034"
 
   dex:
     image: ghcr.io/dexidp/dex:v2.46.0
     command: [dex, serve, /etc/dex/config.yaml]
     ports:
-      - "5556:5556"
+      - "127.0.0.1:5556:5556"
     volumes:
       - ./dev/dex.yaml:/etc/dex/config.yaml:ro
     healthcheck:
@@ -110,7 +111,7 @@ services:
     image: ghcr.io/dexidp/dex:v2.46.0
     command: [dex, serve, /etc/dex/config.yaml]
     ports:
-      - "5557:5557"
+      - "127.0.0.1:5557:5557"
     volumes:
       - ./dev/dex-partner.yaml:/etc/dex/config.yaml:ro
     healthcheck:

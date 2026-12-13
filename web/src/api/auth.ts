@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useChange } from './change'
 import { ApiError, api } from './client'
-import type { NewAuthenticator } from './me'
+import type { NewAuthenticator } from './authenticator'
 
 /**
  * A page link, not an API call: the server redirects to the identity provider,

@@ -41,7 +41,6 @@ export function RepairPage({ idps }: { idps: LoginOption[] }) {
           })
         }
       >
-        {repair.error && <Alert>{repair.error.message}</Alert>}
         <Field label="Repair token">
           {(control) => (
             <input
@@ -96,6 +95,7 @@ export function RepairPage({ idps }: { idps: LoginOption[] }) {
             />
           )}
         </Field>
+        {repair.error && <Alert>{repair.error.message}</Alert>}
         <Button type="submit" disabled={repair.isPending}>
           Save
         </Button>

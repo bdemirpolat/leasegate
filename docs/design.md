@@ -20,8 +20,8 @@ need it, other people approve it, and the access ends by itself.
 - Two kinds of access:
   - **Credential**: a temporary MongoDB user (for example 15 or 30 minutes),
     limited to some collections or views.
-  - **Query**: one exact query is approved, then run by leasegate. The result
-    goes to the requester.
+  - **Query**: one exact query is approved, and leasegate runs it after the
+    last approval. Only the requester sees the result, for a short time.
 - Everything is written to an audit log.
 - Works with self-hosted MongoDB, and with MongoDB Atlas for queries only
   (4.2).
@@ -107,7 +107,6 @@ steps:                             # approval chain, in order
     require_code: true             # approver enters a 6-digit code (4.5)
   - approvers: [acme/dba]
     require_code: true
-executor: requester                # who uses the access: requester | a group
 ```
 
 A second example, for writes by team leads:
@@ -121,7 +120,6 @@ actions: [write]
 modes: [query]
 steps:
   - approvers: [acme/dba]
-executor: acme/dba                 # DBA runs it, result goes to the requester
 ```
 
 Rules that are always true, in every policy:
@@ -171,8 +169,9 @@ privileges. We **do the real steps** on a test user and clean up after:
 4. Log in as the test user. Check that `find` works on that collection and
    fails on another one.
 5. Drop the test user and the test role. Check they are gone.
-6. Check that it can list and kill running operations (`$currentOp`,
-   `killOp`). On a sharded cluster, also check that it can read
+6. Check that it can list running operations (`$currentOp`) and has the
+   `killop` right. The test user runs nothing, so the right is read from the
+   admin user's privileges. On a sharded cluster, also check that it can read
    `config.mongos` and run `invalidateUserCache` on each mongos. All of this
    is needed for revoke (section 12).
 
@@ -260,15 +259,21 @@ A policy for people can be for one query at a time (`queries`).
    arguments as JSON, and a reason. Operations: `find`, `count`, `aggregate`,
    `insertMany`, `updateMany`, `deleteMany`.
 2. Approval goes through the policy steps. Approvers see the exact query.
-3. The requester presses "Run" within 24 hours. A write is shown once more
-   before it runs. The query runs **once**.
+3. After the last approval leasegate runs the query by itself, **once**. A job
+   picks up approved queries every 2 seconds. It checks the requester's rights
+   again first, and does not run a query that waited more than 24 hours (no
+   server was up). The request is active before the query starts, so two
+   servers, or a server that stops in between, never run it twice.
 4. On a self-hosted cluster it runs as a temporary user with the requested
    rights, dropped right after, so MongoDB itself enforces the limits. On
    Atlas it runs with the stored limited user (4.2).
-5. Only the requester sees the result, in the answer to "Run". It is not
-   saved. leasegate saves who ran which query, and how many documents it
-   returned or changed. A read returns at most 100 documents, within 10
-   seconds.
+5. Only the requester sees what came back: the documents or the count, or the
+   error of MongoDB. Approvers and admins do not. A read returns at most 100
+   documents, within 10 seconds.
+6. The result is kept in `results`, sealed (9.1) and bound to its request, for
+   the time an admin chose in Settings (5 minutes to 24 hours, default 30
+   minutes). A TTL index deletes it. The audit log holds who ran which query
+   and how many documents, never the result.
 
 Approvers cannot see the result, and the requester cannot change the query
 after the approval. Not built: a dry run for writes of people.
@@ -612,7 +617,7 @@ every state change and its audit event are written in one transaction.
 | `policies` | as in section 3 |
 | `requests` | requester, cluster, policy, copy of the steps, mode, resources, query, reason, status, approvals (who, when, code checked) |
 | `grants` | request id, MongoDB user and role names, expiry, revoked time |
-| `results` | request id, result, expiry (TTL index) |
+| `results` | request id, sealed result or error, expiry (TTL index) |
 | `notifications` | user id, text, link, read time, email state (waiting, sent, failed), tries |
 | `audit_events` | time, actor, action, target, details. Insert only. |
 
@@ -620,7 +625,7 @@ Request status:
 
 ```
 pending -> approved -> active (credential) -> expired | revoked
-                    -> executed (query)
+                    -> active (query, while it runs) -> done
 pending -> rejected | cancelled
 ```
 
@@ -911,6 +916,7 @@ live in the `settings` collection.
 | Monitoring page | turn it on or off, make a new password |
 | Prometheus | turn `/metrics` on or off, see the address of the port |
 | OpenTelemetry | turn it on or off; collector address (https; http only for a private network address, with a warning); extra headers, for example an API key (secret); send metrics, traces or both; which share of the requests to trace (default 10%); "Send test data", which shows if the collector accepted it |
+| Query results | how long the result of a query is kept (4.4) |
 | Logs | turn debug mode on for 1, 8 or 24 hours; see how to limit the log size |
 | About | version, public URL and ports, read-only |
 
@@ -964,6 +970,11 @@ target, so:
   section 12). The docs must say this clearly, so companies protect it like a
   root password.
 
+- Dependencies: CI runs `govulncheck` and `npm audit` on every change and once
+  a week. Dependabot proposes updates; a person merges them. Actions in CI are
+  pinned to a commit. npm packages cannot run install scripts (`web/.npmrc`).
+- Problems are reported privately (`SECURITY.md`).
+
 ### 9.1 The admin credentials of a cluster
 
 This is the most valuable secret we hold: the host, port, user name and
@@ -992,7 +1003,8 @@ password of a MongoDB user that can create users. All four are secret.
   quantum computer. AES with a 256-bit key is still considered safe then. We
   also do not need public keys here, because the same server seals and opens.
 - The main key is never used directly. HKDF makes a separate key from it for
-  each kind of secret: clusters, IdP secrets, authenticator apps, cookies.
+  each kind of secret: clusters, IdP secrets, authenticator apps, cookies,
+  query results.
 - We use only the Go standard library. We never invent our own encryption.
 - The main key is never in the metadata database. So a stolen database or
   backup alone is useless.

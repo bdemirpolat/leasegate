@@ -10,6 +10,7 @@ import { Button } from './Button'
 import { CopyField } from './CopyField'
 import { Field } from './Field'
 import { Form, FormButtons } from './Form'
+import { IdField } from './IdField'
 import { Muted } from './Muted'
 
 type Props = {
@@ -71,7 +72,6 @@ export function IdPForm({
 
   return (
     <Form onSubmit={submit}>
-      {error && <Alert>{error}</Alert>}
       <Field label="Name" hint="Shown on the login button.">
         {(control) => (
           <input
@@ -85,27 +85,7 @@ export function IdPForm({
           />
         )}
       </Field>
-      {adding && (
-        <Field
-          label="ID"
-          hint="Small letters and digits. It cannot be changed later."
-        >
-          {(control) => (
-            <input
-              {...control}
-              value={id}
-              onChange={(e) => setID(e.target.value.trim().toLowerCase())}
-              placeholder="acme"
-              required
-              pattern="[a-z0-9]+"
-              title="Small letters and digits only"
-              maxLength={30}
-              autoComplete="off"
-              spellCheck={false}
-            />
-          )}
-        </Field>
-      )}
+      {adding && <IdField value={id} onChange={setID} placeholder="acme" />}
       <CopyField
         label="Redirect URI"
         hint="Add this URI to the app in your identity provider."
@@ -261,6 +241,7 @@ export function IdPForm({
           </Field>
         </>
       )}
+      {error && <Alert>{error}</Alert>}
       <FormButtons>
         <Button type="submit" disabled={pending}>
           {pending ? 'Checking…' : submitLabel}

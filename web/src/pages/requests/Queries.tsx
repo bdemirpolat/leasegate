@@ -7,16 +7,15 @@ import {
   type AccessRequest,
   type Query,
 } from '../../api/requests'
-import { Alert } from '../../components/Alert'
 import { Button } from '../../components/Button'
 import { CodeField } from '../../components/CodeField'
 import { ConfirmDialog } from '../../components/ConfirmDialog'
-import { Dialog } from '../../components/Dialog'
-import { Form, FormButtons } from '../../components/Form'
+import { FormButtons } from '../../components/Form'
 import { Loaded } from '../../components/Loaded'
 import { Muted } from '../../components/Muted'
 import { Panel } from '../../components/Page'
 import { TimeAgo } from '../../components/Time'
+import { plural } from '../../lib/plural'
 import styles from './Queries.module.css'
 import { QueryText } from './QueryText'
 
@@ -102,62 +101,49 @@ function ApproveQueryDialog({
   const [code, setCode] = useState('')
   const needsCode = r.steps.some((s) => s.require_code)
   return (
-    <Dialog title="Run this write?" onClose={onClose}>
-      <Form
-        onSubmit={() =>
-          approve.mutate(
-            { query: q.id, code },
-            { onSuccess: onClose, onError: () => setCode('') },
-          )
-        }
-      >
-        <p>
-          <strong>{q.operation}</strong> on{' '}
-          <strong>
-            {q.database}.{q.collection}
-          </strong>{' '}
-          on <strong>{r.cluster_name}</strong>.{' '}
-          <strong>{documents(q.matched)}</strong> matched when the agent asked.
-          It runs now, once.
-        </p>
-        <QueryText text={q.text} />
-        {needsCode && (
-          <CodeField
-            value={code}
-            onChange={setCode}
-            hint="From your authenticator app."
-          />
-        )}
-        {approve.error && <Alert>{approve.error.message}</Alert>}
-        <FormButtons>
-          <Button type="submit" disabled={approve.isPending}>
-            Run
-          </Button>
-          <Button variant="secondary" onClick={onClose}>
-            Cancel
-          </Button>
-        </FormButtons>
-      </Form>
-    </Dialog>
+    <ConfirmDialog
+      title="Run this write?"
+      confirmLabel="Run"
+      variant="primary"
+      change={approve}
+      input={{ query: q.id, code }}
+      onError={() => setCode('')}
+      onClose={onClose}
+    >
+      <p>
+        <strong>{q.operation}</strong> on{' '}
+        <strong>
+          {q.database}.{q.collection}
+        </strong>{' '}
+        on <strong>{r.cluster_name}</strong>.{' '}
+        <strong>{plural(q.matched, 'document')}</strong> matched when the agent
+        asked. It runs now, once.
+      </p>
+      <QueryText text={q.text} />
+      {needsCode && (
+        <CodeField
+          value={code}
+          onChange={setCode}
+          hint="From your authenticator app."
+        />
+      )}
+    </ConfirmDialog>
   )
-}
-
-function documents(n: number): string {
-  return n === 1 ? '1 document' : `${n} documents`
 }
 
 function outcome(q: Query): string {
   const by = q.decided_by ? ` by ${personName(q.decided_by)}` : ''
   switch (q.status) {
     case 'pending':
-      return `Waits for approval, ${documents(q.matched)} matched`
+      return `Waits for approval, ${plural(q.matched, 'document')} matched`
     case 'running':
       return `Started${by}. If it stays like this, check the database.`
     case 'rejected':
       return `Rejected${by}`
     case 'failed':
-      return `Failed: ${q.error}`
+      // Of one query only the requester gets the reason, with the result.
+      return q.error ? `Failed: ${q.error}` : 'Failed'
     case 'done':
-      return `Done${by ? `, approved${by}` : ''}: ${documents(q.documents)}`
+      return `Done${by ? `, approved${by}` : ''}: ${plural(q.documents, 'document')}`
   }
 }

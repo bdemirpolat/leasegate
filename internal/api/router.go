@@ -98,7 +98,7 @@ func NewRouter(svc *service.Service, tel *telemetry.Telemetry, box *secret.Box, 
 	mux.HandleFunc("POST /api/requests/{id}/revoke", h.requireUser(h.RevokeAccess))
 
 	mux.HandleFunc("GET /api/requests/{id}/queries", h.requireUser(h.ListQueries))
-	mux.HandleFunc("POST /api/requests/{id}/run", h.requireUser(h.limitBy(h.queryLimiter, userKeyFn, h.RunRequest)))
+	mux.HandleFunc("GET /api/requests/{id}/result", h.requireUser(h.GetResult))
 	mux.HandleFunc("POST /api/requests/{id}/queries/{query}/approve", h.requireUser(h.ApproveQuery))
 	mux.HandleFunc("POST /api/requests/{id}/queries/{query}/reject", h.requireUser(h.RejectQuery))
 
@@ -129,6 +129,8 @@ func NewRouter(svc *service.Service, tel *telemetry.Telemetry, box *secret.Box, 
 	mux.HandleFunc("GET /api/audit", h.requireUser(h.ListAudit))
 	mux.HandleFunc("GET /api/settings/system", h.requireUser(h.GetSystemSettings))
 	mux.HandleFunc("PUT /api/settings/debug", h.requireUser(h.SetDebug))
+	mux.HandleFunc("GET /api/settings/results", h.requireUser(h.GetResultSettings))
+	mux.HandleFunc("PUT /api/settings/results", h.requireUser(h.SaveResultSettings))
 	mux.HandleFunc("GET /api/settings/monitoring", h.requireUser(h.GetMonitoring))
 	mux.HandleFunc("PUT /api/settings/monitoring", h.requireUser(h.SaveMonitoring))
 	mux.HandleFunc("POST /api/settings/monitoring/password", h.requireUser(h.NewMonitorPassword))

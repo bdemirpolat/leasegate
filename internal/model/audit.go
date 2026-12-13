@@ -49,6 +49,7 @@ const (
 	ActionSecretKeyChanged    = "secret_key_changed"
 	ActionRepairTokenCreated  = "repair_token_created"
 	ActionDebugChanged        = "debug_changed"
+	ActionResultsChanged      = "results_changed"
 	ActionRepairRejected      = "repair_token_rejected"
 	ActionEmailChanged        = "email_settings_changed"
 	ActionGroupsSynced        = "groups_synced"

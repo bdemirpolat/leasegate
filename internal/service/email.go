@@ -104,16 +104,9 @@ func (s *Service) SaveEmail(ctx context.Context, actor model.User, in SaveEmailI
 	if in.Password != "" {
 		changes = append(changes, "password changed")
 	}
-	return s.inTx(ctx, func(ctx context.Context) error {
-		_, err := s.db.Collection(model.SettingsCollection).ReplaceOne(ctx, bson.D{{Key: "_id", Value: model.EmailID}}, doc,
-			options.Replace().SetUpsert(true))
-		if err != nil {
-			return fmt.Errorf("save email settings: %w", err)
-		}
-		event := byUser(actor, model.ActionEmailChanged)
-		event.Details = strings.Join(changes, ", ")
-		return s.audit(ctx, event)
-	})
+	event := byUser(actor, model.ActionEmailChanged)
+	event.Details = strings.Join(changes, ", ")
+	return s.saveSetting(ctx, model.EmailID, doc, event)
 }
 
 // DeleteEmail turns email off. Emails that wait are not sent.
@@ -161,11 +154,7 @@ func (s *Service) TestEmail(ctx context.Context, actor model.User) error {
 }
 
 func (s *Service) emailSettings(ctx context.Context) (model.Email, bool, error) {
-	doc, err := findOne[model.Email](ctx, s.db.Collection(model.SettingsCollection), model.EmailID)
-	if errors.Is(err, errNotFound) {
-		return model.Email{}, false, nil
-	}
-	return doc, err == nil, err
+	return readSetting[model.Email](ctx, s, model.EmailID)
 }
 
 // mailServer is the only function that opens the mail password.

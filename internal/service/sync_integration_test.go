@@ -60,7 +60,7 @@ func TestSyncGroups(t *testing.T) {
 			c.want(err, nil)
 
 			c.want(c.SyncIDP(ctx, c.admin, "acme"), nil)
-			labels, err := c.GroupLabels(ctx)
+			labels, err := c.GroupLabels(ctx, c.admin)
 			c.want(err, nil)
 			if labels["acme/developers"] != "acme/Developers" {
 				t.Fatalf("labels = %v", labels)

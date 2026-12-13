@@ -61,9 +61,9 @@ export function UsersPage({ ownID, passwordLogin }: Props) {
 function Row({ user, own }: { user: User; own: boolean }) {
   const [open, setOpen] = useState<'admin' | 'reset' | 'link' | 'off'>()
   const close = () => setOpen(undefined)
-  const setAdmin = useSetAdmin()
-  const reset = useResetAuthenticator()
-  const setEnabled = useSetUserEnabled()
+  const setAdmin = useSetAdmin(user.id)
+  const reset = useResetAuthenticator(user.id)
+  const setEnabled = useSetUserEnabled(user.id)
   const local = user.idp_id === 'local'
   const adminLabel = user.is_admin ? 'Remove admin' : 'Make admin'
   const who = `${user.email} (${user.idp_id})`
@@ -124,7 +124,7 @@ function Row({ user, own }: { user: User; own: boolean }) {
             title={`${adminLabel}?`}
             confirmLabel={adminLabel}
             change={setAdmin}
-            input={{ id: user.id, is_admin: !user.is_admin }}
+            input={!user.is_admin}
             onClose={close}
           >
             <p>
@@ -141,7 +141,7 @@ function Row({ user, own }: { user: User; own: boolean }) {
             title={`Turn ${user.off ? 'on' : 'off'} ${user.email}?`}
             confirmLabel={user.off ? 'Turn on' : 'Turn off'}
             change={setEnabled}
-            input={{ id: user.id, enabled: user.off }}
+            input={user.off}
             onClose={close}
           >
             <p>
@@ -156,7 +156,7 @@ function Row({ user, own }: { user: User; own: boolean }) {
             title="Reset authenticator app?"
             confirmLabel="Reset"
             change={reset}
-            input={user.id}
+            input={undefined}
             onClose={close}
           >
             <p>
@@ -206,7 +206,6 @@ function AddPerson({ onClose }: { onClose: () => void }) {
             invite.mutate({ email: email.trim(), name: name.trim() })
           }
         >
-          {invite.error && <Alert>{invite.error.message}</Alert>}
           <Field label="Email">
             {(control) => (
               <input
@@ -231,6 +230,7 @@ function AddPerson({ onClose }: { onClose: () => void }) {
               />
             )}
           </Field>
+          {invite.error && <Alert>{invite.error.message}</Alert>}
           <FormButtons>
             <Button type="submit" disabled={invite.isPending}>
               Make login link
@@ -246,18 +246,18 @@ function AddPerson({ onClose }: { onClose: () => void }) {
 }
 
 function NewLink({ user, onClose }: { user: User; onClose: () => void }) {
-  const reset = useResetLogin()
+  const reset = useResetLogin(user.id)
   return (
     <Dialog title="New login link" onClose={onClose} easyClose={false}>
       {reset.data ? (
         <LinkDone invite={reset.data} onClose={onClose} />
       ) : (
-        <Form onSubmit={() => reset.mutate(user.id)}>
-          {reset.error && <Alert>{reset.error.message}</Alert>}
+        <Form onSubmit={() => reset.mutate()}>
           <p>
             For a lost password or phone. {user.email} is logged out, and the
             old password, authenticator app and agent keys stop working.
           </p>
+          {reset.error && <Alert>{reset.error.message}</Alert>}
           <FormButtons>
             <Button type="submit" variant="danger" disabled={reset.isPending}>
               Make new link

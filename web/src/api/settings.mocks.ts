@@ -56,6 +56,7 @@ export function systemHandlers() {
   }
   const handlers = [
     http.get('/api/settings/system', () => HttpResponse.json(settings)),
+    http.get('/api/settings/results', () => HttpResponse.json({ minutes: 30 })),
     http.put('/api/settings/debug', async ({ request }) => {
       const { hours } = (await request.json()) as { hours: number }
       sent.push(hours)

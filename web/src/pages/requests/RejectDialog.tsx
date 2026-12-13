@@ -1,7 +1,11 @@
 import { useState } from 'react'
-import { useRejectRequest, type AccessRequest } from '../../api/requests'
+import {
+  personName,
+  useRejectRequest,
+  type AccessRequest,
+} from '../../api/requests'
 import { ConfirmDialog } from '../../components/ConfirmDialog'
-import { Field } from '../../components/Field'
+import { ReasonField } from './ReasonField'
 
 type Props = { request: AccessRequest; onClose: () => void }
 
@@ -17,21 +21,14 @@ export function RejectDialog({ request: r, onClose }: Props) {
       onClose={onClose}
     >
       <p>
-        {r.requester.email} gets no access to {r.resources.join(', ')} on{' '}
+        {personName(r.requester)} gets no access to {r.resources.join(', ')} on{' '}
         {r.cluster_name}.
       </p>
-      <Field label="Reason" hint="The requester sees this.">
-        {(control) => (
-          <textarea
-            {...control}
-            value={reason}
-            onChange={(e) => setReason(e.target.value)}
-            rows={3}
-            maxLength={500}
-            required
-          />
-        )}
-      </Field>
+      <ReasonField
+        value={reason}
+        onChange={setReason}
+        hint="The requester sees this."
+      />
     </ConfirmDialog>
   )
 }

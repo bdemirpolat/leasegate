@@ -15,6 +15,7 @@ import { InfoBox } from '../../components/InfoBox'
 import { Loaded } from '../../components/Loaded'
 import { Muted } from '../../components/Muted'
 import { Panel } from '../../components/Page'
+import { Status } from '../../components/Status'
 
 /** The monitoring page and the metrics for Prometheus. */
 export function MonitoringSection() {
@@ -63,9 +64,7 @@ function MonitoringForm({ settings }: { settings: MonitoringSettings }) {
           anything.
         </Muted>
         {save.error && <Alert>{save.error.message}</Alert>}
-        <div role="status">
-          {save.isSuccess && !password && <Muted>Saved.</Muted>}
-        </div>
+        <Status>{save.isSuccess && !password && 'Saved.'}</Status>
         <FormButtons>
           <Button type="submit" disabled={save.isPending}>
             Save monitoring

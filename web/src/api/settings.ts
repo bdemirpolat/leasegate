@@ -39,6 +39,23 @@ export const settingsKeys = {
   email: ['settings', 'email'] as const,
   system: ['settings', 'system'] as const,
   monitoring: ['settings', 'monitoring'] as const,
+  results: ['settings', 'results'] as const,
+}
+
+/** How long the result of a query is kept. */
+export type ResultSettings = { minutes: number }
+
+export function useResultSettings() {
+  return useQuery({
+    queryKey: settingsKeys.results,
+    queryFn: () => api.get<ResultSettings>('/api/settings/results'),
+  })
+}
+
+export function useSaveResultSettings() {
+  return useChange((input: ResultSettings) =>
+    api.put('/api/settings/results', input),
+  )
 }
 
 export function useSystemSettings() {

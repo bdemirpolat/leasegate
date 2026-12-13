@@ -27,9 +27,11 @@ const (
 	ServiceAccount Kind = "google-service-account"
 	// OTelHeaders are the headers sent to the OpenTelemetry collector.
 	OTelHeaders Kind = "otel-headers"
+	// QueryResult is what an approved query returned, kept for a short time.
+	QueryResult Kind = "query-result"
 )
 
-var kinds = []Kind{ClusterURI, IDPSecret, Authenticator, Cookie, SMTPPassword, ServiceAccount, OTelHeaders}
+var kinds = []Kind{ClusterURI, IDPSecret, Authenticator, Cookie, SMTPPassword, ServiceAccount, OTelHeaders, QueryResult}
 
 // ErrInvalid means a value was not made by Seal with the same key, kind and
 // id, or was changed.

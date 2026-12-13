@@ -21,6 +21,7 @@ func TestSecretsAreOpenedInOnePlace(t *testing.T) {
 		"service/email.go mailServer",
 		"service/idps.go idpConfig",
 		"service/monitoring.go collector",
+		"service/results.go GetResult",
 	}
 	var got []string
 	err := filepath.WalkDir("..", func(path string, entry os.DirEntry, err error) error {

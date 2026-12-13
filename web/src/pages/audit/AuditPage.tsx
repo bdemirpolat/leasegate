@@ -1,4 +1,4 @@
-import { useAudit } from '../../api/me'
+import { useAudit } from '../../api/audit'
 import { Alert } from '../../components/Alert'
 import { Button } from '../../components/Button'
 import { FormButtons } from '../../components/Form'

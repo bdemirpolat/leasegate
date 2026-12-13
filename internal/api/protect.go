@@ -40,11 +40,15 @@ func (h *Handler) securityHeaders(next http.Handler) http.Handler {
 		hdr := w.Header()
 		hdr.Set("X-Content-Type-Options", "nosniff")
 		hdr.Set("Referrer-Policy", "same-origin")
+		// No other site may hold a window of ours or load our files.
+		hdr.Set("Cross-Origin-Opener-Policy", "same-origin")
+		hdr.Set("Cross-Origin-Resource-Policy", "same-origin")
 		hdr.Set("Content-Security-Policy", baseCSP)
 		if h.secureCookies {
 			hdr.Set("Strict-Transport-Security", "max-age=31536000")
 		}
-		if strings.HasPrefix(r.URL.Path, "/api/") {
+		// Answers can hold temporary passwords and query results.
+		if strings.HasPrefix(r.URL.Path, "/api/") || r.URL.Path == "/mcp" {
 			hdr.Set("Cache-Control", "no-store")
 		}
 		next.ServeHTTP(w, r)

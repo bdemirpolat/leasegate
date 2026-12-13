@@ -151,9 +151,10 @@ type Request struct {
 	ExpiresAt      *time.Time     `bson:"expires_at,omitempty"` // of the temporary user
 	EndNote        string         `bson:"end_note,omitempty"`   // why it was rejected, cancelled or revoked
 	IdempotencyKey string         `bson:"idempotency_key,omitempty"`
-	Query          *ExactQuery    `bson:"query,omitempty"`      // of a person: what was approved
-	GrantID        *bson.ObjectID `bson:"grant_id,omitempty"`   // latest grant, serializes concurrent grant changes
-	LastQuery      *bson.ObjectID `bson:"last_query,omitempty"` // changed by every query, so a revoke at the same moment wins
+	Query          *ExactQuery    `bson:"query,omitempty"`        // of a person: what was approved
+	ResultUntil    *time.Time     `bson:"result_until,omitempty"` // of the kept result of Query
+	GrantID        *bson.ObjectID `bson:"grant_id,omitempty"`     // latest grant, serializes concurrent grant changes
+	LastQuery      *bson.ObjectID `bson:"last_query,omitempty"`   // changed by every query, so a revoke at the same moment wins
 }
 
 // Approval is one approved step.
@@ -291,4 +292,23 @@ type Query struct {
 	Documents  int64         `bson:"documents" json:"documents"` // returned or changed
 	Error      string        `bson:"error,omitempty" json:"error,omitempty"`
 	DecidedBy  *Person       `bson:"decided_by,omitempty" json:"decided_by,omitempty"`
+}
+
+// ResultCollection holds the results of approved queries, for a short time.
+const ResultCollection = "query_results"
+
+// QueryResult is what a query returned, sealed. Only who asked reads it.
+type QueryResult struct {
+	RequestID bson.ObjectID `bson:"_id"`
+	Data      []byte        `bson:"data" json:"-"`
+	ExpiresAt time.Time     `bson:"expires_at"` // the TTL index deletes it then
+}
+
+// ResultsID is the settings document that says how long results are kept.
+const ResultsID = "results"
+
+// ResultsKept is that document.
+type ResultsKept struct {
+	ID      string `bson:"_id"`
+	Minutes int    `bson:"minutes"`
 }

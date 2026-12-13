@@ -2,8 +2,6 @@ package service
 
 import (
 	"context"
-	"crypto/rand"
-	"crypto/sha256"
 	"errors"
 	"fmt"
 	"time"
@@ -36,12 +34,11 @@ func (s *Service) PrepareRepair(ctx context.Context) (string, error) {
 	if setup.CompletedAt == nil {
 		return "", errors.New("setup is not finished: use the setup token that the server prints on start")
 	}
-	token := rand.Text()
-	hash := sha256.Sum256([]byte(token))
+	token, hash := newToken()
 	err = s.inTx(ctx, func(ctx context.Context) error {
 		_, err := s.db.Collection(model.SettingsCollection).UpdateOne(ctx,
 			bson.D{{Key: "_id", Value: model.RepairID}},
-			bson.D{{Key: "$set", Value: bson.D{{Key: "token_hash", Value: hash[:]}, {Key: "expires_at", Value: s.now().Add(repairTokenLifetime)}}}},
+			bson.D{{Key: "$set", Value: bson.D{{Key: "token_hash", Value: hash}, {Key: "expires_at", Value: s.now().Add(repairTokenLifetime)}}}},
 			options.UpdateOne().SetUpsert(true))
 		if err != nil {
 			return fmt.Errorf("save repair token: %w", err)
@@ -60,7 +57,6 @@ func (s *Service) RepairIDP(ctx context.Context, in RepairIDPInput) error {
 	if in.IDPID == model.LocalIDP {
 		return errSetByServer
 	}
-	hash := sha256.Sum256([]byte(in.Token))
 	set := bson.D{{Key: "client_secret", Value: s.box.Seal([]byte(in.ClientSecret), secret.IDPSecret, in.IDPID)}}
 	if in.ClientID != "" {
 		set = append(set, bson.E{Key: "client_id", Value: in.ClientID})
@@ -69,7 +65,7 @@ func (s *Service) RepairIDP(ctx context.Context, in RepairIDPInput) error {
 		// The token is used up only if the change is saved too.
 		err := s.db.Collection(model.SettingsCollection).FindOneAndDelete(ctx, bson.D{
 			{Key: "_id", Value: model.RepairID},
-			{Key: "token_hash", Value: hash[:]},
+			{Key: "token_hash", Value: tokenHash(in.Token)},
 			{Key: "expires_at", Value: bson.D{{Key: "$gt", Value: s.now()}}},
 		}).Err()
 		if errors.Is(err, mongo.ErrNoDocuments) {

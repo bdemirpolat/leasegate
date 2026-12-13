@@ -31,9 +31,6 @@ const (
 
 var base32NoPad = base32.StdEncoding.WithPadding(base32.NoPadding)
 
-// connected matches authenticators that can be used.
-var connected = bson.D{{Key: "secret", Value: bson.D{{Key: "$exists", Value: true}}}}
-
 // CodeInput is a 6-digit code. Where a code is not always needed it may be empty.
 type CodeInput struct {
 	Code string `json:"code" validate:"omitempty,len=6,number"`
@@ -50,6 +47,37 @@ type AuthenticatorStatus struct {
 	Connected bool `json:"connected"`
 }
 
+// usersWithApp are the users who have a connected app.
+func (s *Service) usersWithApp(ctx context.Context) (map[bson.ObjectID]bool, error) {
+	apps, err := find[model.Authenticator](ctx, s.db.Collection(model.AuthenticatorCollection),
+		bson.D{{Key: "secret", Value: bson.D{{Key: "$exists", Value: true}}}})
+	if err != nil {
+		return nil, err
+	}
+	has := map[bson.ObjectID]bool{}
+	for _, a := range apps {
+		has[a.UserID] = true
+	}
+	return has, nil
+}
+
+// connectApp makes the new key of an app the one in use.
+func connectApp(key []byte, step int64) bson.D {
+	return bson.D{
+		{Key: "$set", Value: bson.D{{Key: "secret", Value: key}, {Key: "last_step", Value: step}, {Key: "tries", Value: 0}}},
+		{Key: "$unset", Value: bson.D{{Key: "pending_secret", Value: ""}}},
+	}
+}
+
+// checkFreshLogin asks for a new login before something that lasts longer than
+// a session.
+func (s *Service) checkFreshLogin(actor model.User) error {
+	if s.now().Sub(actor.LoggedInAt) > freshLogin {
+		return errLoginAgain
+	}
+	return nil
+}
+
 // GetAuthenticator reports if the actor has a connected app.
 func (s *Service) GetAuthenticator(ctx context.Context, actor model.User) (AuthenticatorStatus, error) {
 	app, err := s.authenticator(ctx, actor.ID)
@@ -59,8 +87,8 @@ func (s *Service) GetAuthenticator(ctx context.Context, actor model.User) (Authe
 // StartAuthenticator makes a new key. It is used only after
 // ConfirmAuthenticator. Replacing a connected app needs a code from it.
 func (s *Service) StartAuthenticator(ctx context.Context, actor model.User, in CodeInput) (NewAuthenticator, error) {
-	if s.now().Sub(actor.LoggedInAt) > freshLogin {
-		return NewAuthenticator{}, errLoginAgain
+	if err := s.checkFreshLogin(actor); err != nil {
+		return NewAuthenticator{}, err
 	}
 	app, err := s.authenticator(ctx, actor.ID)
 	if err != nil {
@@ -91,8 +119,8 @@ func (s *Service) newAppKey(ctx context.Context, user model.User) (NewAuthentica
 
 // ConfirmAuthenticator connects the app after one right code from it.
 func (s *Service) ConfirmAuthenticator(ctx context.Context, actor model.User, in CodeInput) error {
-	if s.now().Sub(actor.LoggedInAt) > freshLogin {
-		return errLoginAgain
+	if err := s.checkFreshLogin(actor); err != nil {
+		return err
 	}
 	app, err := s.authenticator(ctx, actor.ID)
 	if err != nil {
@@ -111,10 +139,7 @@ func (s *Service) ConfirmAuthenticator(ctx context.Context, actor model.User, in
 	return s.inTx(ctx, func(ctx context.Context) error {
 		res, err := s.db.Collection(model.AuthenticatorCollection).UpdateOne(ctx,
 			bson.D{{Key: "_id", Value: actor.ID}, {Key: "pending_secret", Value: app.PendingSecret}},
-			bson.D{
-				{Key: "$set", Value: bson.D{{Key: "secret", Value: app.PendingSecret}, {Key: "last_step", Value: step}, {Key: "tries", Value: 0}}},
-				{Key: "$unset", Value: bson.D{{Key: "pending_secret", Value: ""}}},
-			})
+			connectApp(app.PendingSecret, step))
 		if err != nil {
 			return fmt.Errorf("connect authenticator: %w", err)
 		}

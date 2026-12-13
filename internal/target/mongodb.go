@@ -278,6 +278,8 @@ func (c *Cluster) Check(ctx context.Context, ownPassword bool) (steps []Step, ok
 		}},
 		{"Create a test user", func() error { created = true; return c.CreateUser(ctx, g) }},
 		{"The test user can read only what it should", func() error { return c.checkRights(ctx, g) }},
+		// No query of the test user runs, so removing it does not prove this.
+		{"The admin user can stop running queries", func() error { return c.checkKillOp(ctx) }},
 		{"Remove the test user and its running operations", func() error { return c.RemoveUser(ctx, g.Username) }},
 		{"The test user cannot log in any more", func() error {
 			err := c.find(ctx, g, "allowed")
@@ -317,6 +319,38 @@ func (c *Cluster) checkRights(ctx context.Context, g Grant) error {
 		return fmt.Errorf("read the denied collection: %w", safe(err))
 	}
 	return nil
+}
+
+func (c *Cluster) checkKillOp(ctx context.Context) error {
+	_, actions, err := c.ownActions(ctx)
+	if err != nil {
+		return err
+	}
+	if !slices.Contains(actions, "killop") && !slices.Contains(actions, "anyAction") {
+		return fmt.Errorf("%w (killop)", ErrRights)
+	}
+	return nil
+}
+
+// ownActions returns how many users the connection is logged in as, and every
+// action they may do somewhere.
+func (c *Cluster) ownActions(ctx context.Context) (users int, actions []string, err error) {
+	var status struct {
+		AuthInfo struct {
+			Users      []bson.Raw `bson:"authenticatedUsers"`
+			Privileges []struct {
+				Actions []string `bson:"actions"`
+			} `bson:"authenticatedUserPrivileges"`
+		} `bson:"authInfo"`
+	}
+	cmd := bson.D{{Key: "connectionStatus", Value: 1}, {Key: "showPrivileges", Value: true}}
+	if err := c.client.Database(authDB).RunCommand(ctx, cmd).Decode(&status); err != nil {
+		return 0, nil, safe(err)
+	}
+	for _, p := range status.AuthInfo.Privileges {
+		actions = append(actions, p.Actions...)
+	}
+	return len(status.AuthInfo.Users), actions, nil
 }
 
 // find reads a collection of the check database as the user of g.
@@ -408,24 +442,12 @@ func (c *Cluster) CheckLimited(ctx context.Context) (steps []Step, ok bool) {
 }
 
 func (c *Cluster) checkActions(ctx context.Context, write bool) error {
-	var status struct {
-		AuthInfo struct {
-			Users      []bson.Raw `bson:"authenticatedUsers"`
-			Privileges []struct {
-				Actions []string `bson:"actions"`
-			} `bson:"authenticatedUserPrivileges"`
-		} `bson:"authInfo"`
+	users, actions, err := c.ownActions(ctx)
+	if err != nil {
+		return err
 	}
-	cmd := bson.D{{Key: "connectionStatus", Value: 1}, {Key: "showPrivileges", Value: true}}
-	if err := c.client.Database(authDB).RunCommand(ctx, cmd).Decode(&status); err != nil {
-		return safe(err)
-	}
-	if len(status.AuthInfo.Users) != 1 {
+	if users != 1 {
 		return errors.New("the connection string does not log in as one user")
-	}
-	var actions []string
-	for _, p := range status.AuthInfo.Privileges {
-		actions = append(actions, p.Actions...)
 	}
 	forbidden := adminActions
 	if !write {

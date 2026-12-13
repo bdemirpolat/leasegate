@@ -7,7 +7,6 @@ import {
   useNewPassword,
   useRequest,
   useRevokeAccess,
-  useRunRequest,
   useTakeAccess,
   type AccessRequest,
 } from '../../api/requests'
@@ -23,6 +22,7 @@ import { CredentialsDialog } from './CredentialsDialog'
 import { Queries } from './Queries'
 import { QueryText } from './QueryText'
 import { RejectDialog } from './RejectDialog'
+import { Result } from './Result'
 import styles from './RequestPage.module.css'
 import { StatusBadge } from './StatusBadge'
 import { Steps } from './Steps'
@@ -44,14 +44,13 @@ export function RequestPage() {
 
 function Content({ request: r }: { request: AccessRequest }) {
   const [open, setOpen] = useState<
-    'approve' | 'reject' | 'cancel' | 'password' | 'revoke' | 'run'
+    'approve' | 'reject' | 'cancel' | 'password' | 'revoke'
   >()
   const close = () => setOpen(undefined)
   const take = useTakeAccess(r.id)
   const rotate = useNewPassword(r.id)
   const cancel = useCancelRequest(r.id)
   const revoke = useRevokeAccess(r.id)
-  const run = useRunRequest(r.id)
   const credentials = take.data ?? rotate.data
   const what = `${r.resources.join(', ')} on ${r.cluster_name}`
 
@@ -97,17 +96,12 @@ function Content({ request: r }: { request: AccessRequest }) {
           </p>
         )}
         {r.query && <QueryText text={r.query.text} />}
-        {r.can_run && (
-          <p>
-            Approved. Run the query within 24 hours. It runs once, and the
-            result is shown only then.
-          </p>
+        {r.query && r.status === 'approved' && (
+          <p>Approved. leasegate runs the query now.</p>
         )}
         {take.error && <Alert>{take.error.message}</Alert>}
-        {run.error && <Alert>{run.error.message}</Alert>}
         {(r.can_approve ||
           r.can_take ||
-          r.can_run ||
           r.can_new_password ||
           r.can_cancel ||
           r.can_revoke) && (
@@ -123,17 +117,6 @@ function Content({ request: r }: { request: AccessRequest }) {
             {r.can_take && (
               <Button onClick={() => take.mutate()} disabled={take.isPending}>
                 {take.isPending ? 'Creating the user…' : 'Take access'}
-              </Button>
-            )}
-            {r.can_run && (
-              <Button
-                // A write is shown once more before it changes data.
-                onClick={() =>
-                  r.access === 'write' ? setOpen('run') : run.mutate()
-                }
-                disabled={run.isPending}
-              >
-                {run.isPending ? 'Running…' : 'Run query'}
               </Button>
             )}
             {r.can_new_password && (
@@ -154,25 +137,7 @@ function Content({ request: r }: { request: AccessRequest }) {
           </FormButtons>
         )}
       </Panel>
-      {run.data?.result && (
-        <Panel>
-          <h2>Result</h2>
-          <p>
-            It is not saved: copy what you need before you leave this page.
-            {run.data.result.truncated && ' There are more documents.'}
-          </p>
-          {run.data.result.documents ? (
-            <pre className={styles.result}>
-              {JSON.stringify(run.data.result.documents, null, 2)}
-            </pre>
-          ) : (
-            <p>
-              <strong>{run.data.result.count}</strong> documents{' '}
-              {r.access === 'write' ? 'changed' : 'matched'}.
-            </p>
-          )}
-        </Panel>
-      )}
+      {(r.result_until || r.result_deleted) && <Result request={r} />}
       {r.mode === 'query' && (!r.query || r.status === 'done') && (
         <Queries request={r} />
       )}
@@ -208,21 +173,6 @@ function Content({ request: r }: { request: AccessRequest }) {
             connections stop. A new temporary user is created with the same end
             time.
           </p>
-        </ConfirmDialog>
-      )}
-      {open === 'run' && r.query && (
-        <ConfirmDialog
-          title="Run this write?"
-          confirmLabel="Run"
-          change={run}
-          input={undefined}
-          onClose={close}
-        >
-          <p>
-            <strong>{r.query.operation}</strong> on <strong>{what}</strong>. It
-            changes data and runs once.
-          </p>
-          <QueryText text={r.query.text} />
         </ConfirmDialog>
       )}
       {open === 'revoke' && (

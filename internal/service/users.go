@@ -33,13 +33,9 @@ func (s *Service) ListUsers(ctx context.Context, actor model.User) ([]UserView, 
 	if err != nil {
 		return nil, err
 	}
-	apps, err := find[model.Authenticator](ctx, s.db.Collection(model.AuthenticatorCollection), connected)
+	has, err := s.usersWithApp(ctx)
 	if err != nil {
 		return nil, err
-	}
-	has := map[bson.ObjectID]bool{}
-	for _, a := range apps {
-		has[a.UserID] = true
 	}
 	accounts, err := find[model.Password](ctx, s.db.Collection(model.PasswordCollection), bson.D{})
 	if err != nil {
@@ -59,7 +55,7 @@ func (s *Service) ListUsers(ctx context.Context, actor model.User) ([]UserView, 
 
 // SetAdmin makes a user an admin or a normal user. Nobody can change
 // themselves, so there is always at least one admin.
-func (s *Service) SetAdmin(ctx context.Context, actor model.User, id string, isAdmin bool) error {
+func (s *Service) SetAdmin(ctx context.Context, actor model.User, id string, in SetAdminInput) error {
 	if !actor.IsAdmin {
 		return errForbidden
 	}
@@ -72,12 +68,12 @@ func (s *Service) SetAdmin(ctx context.Context, actor model.User, id string, isA
 	}
 	return s.inTx(ctx, func(ctx context.Context) error {
 		_, err := s.db.Collection(model.UserCollection).UpdateOne(ctx,
-			bson.D{{Key: "_id", Value: user.ID}}, bson.D{{Key: "$set", Value: bson.D{{Key: "is_admin", Value: isAdmin}}}})
+			bson.D{{Key: "_id", Value: user.ID}}, bson.D{{Key: "$set", Value: bson.D{{Key: "is_admin", Value: *in.IsAdmin}}}})
 		if err != nil {
 			return fmt.Errorf("change admin flag: %w", err)
 		}
 		event := byUser(actor, model.ActionAdminChanged)
-		event.Target, event.Details = id, fmt.Sprintf("%s, admin: %t", userName(user), isAdmin)
+		event.Target, event.Details = id, fmt.Sprintf("%s, admin: %t", userName(user), *in.IsAdmin)
 		return s.audit(ctx, event)
 	})
 }
@@ -87,9 +83,9 @@ func (s *Service) user(ctx context.Context, id bson.ObjectID) (model.User, error
 }
 
 func (s *Service) userByHex(ctx context.Context, hex string) (model.User, error) {
-	id, err := bson.ObjectIDFromHex(hex)
+	id, err := objectID(hex)
 	if err != nil {
-		return model.User{}, errNotFound
+		return model.User{}, err
 	}
 	return s.user(ctx, id)
 }

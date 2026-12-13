@@ -51,7 +51,7 @@ func (h *Handler) AcceptInvite(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.setCookie(w, sessionCookie, "/", session.Token, time.Until(session.ExpiresAt))
-	w.WriteHeader(http.StatusNoContent)
+	h.reply(w, r, nil, nil)
 }
 
 // ChangePassword changes the own password and ends the other sessions.
@@ -67,31 +67,4 @@ func (h *Handler) ChangePassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.reply(w, r, nil, h.svc.ChangePassword(r.Context(), currentUser(r), c.Value, in))
-}
-
-// InviteUser adds a person with a password account.
-func (h *Handler) InviteUser(w http.ResponseWriter, r *http.Request) {
-	var in service.InviteUserInput
-	if err := decode(r, &in); err != nil {
-		h.writeError(w, r, err)
-		return
-	}
-	res, err := h.svc.InviteUser(r.Context(), currentUser(r), in)
-	h.reply(w, r, res, err)
-}
-
-// ResetLogin makes a new login link for a person.
-func (h *Handler) ResetLogin(w http.ResponseWriter, r *http.Request) {
-	res, err := h.svc.ResetLogin(r.Context(), currentUser(r), r.PathValue("id"))
-	h.reply(w, r, res, err)
-}
-
-// SetUserEnabled turns a password account on or off.
-func (h *Handler) SetUserEnabled(w http.ResponseWriter, r *http.Request) {
-	var in service.SetUserEnabledInput
-	if err := decode(r, &in); err != nil {
-		h.writeError(w, r, err)
-		return
-	}
-	h.reply(w, r, nil, h.svc.SetUserEnabled(r.Context(), currentUser(r), r.PathValue("id"), *in.Enabled))
 }

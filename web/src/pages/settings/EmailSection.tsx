@@ -16,6 +16,7 @@ import { InfoBox } from '../../components/InfoBox'
 import { Loaded } from '../../components/Loaded'
 import { Muted } from '../../components/Muted'
 import { Panel } from '../../components/Page'
+import { Status } from '../../components/Status'
 
 /** The mail server for notifications. */
 export function EmailSection({ address }: { address: string }) {
@@ -168,16 +169,14 @@ function EmailForm({ settings, address }: Props) {
           )}
         </Field>
         {error && <Alert>{error.message}</Alert>}
-        <div role="status">
-          {test.isSuccess ? (
-            <Muted>Test email sent to {address}.</Muted>
-          ) : (
-            save.isSuccess && <Muted>Saved.</Muted>
-          )}
-        </div>
+        <Status>
+          {test.isSuccess
+            ? `Test email sent to ${address}.`
+            : save.isSuccess && 'Saved.'}
+        </Status>
         <FormButtons>
           <Button type="submit" disabled={save.isPending}>
-            Save
+            Save email
           </Button>
           {settings.configured && (
             <>

@@ -22,28 +22,28 @@ export function useUsers() {
   })
 }
 
-export function useSetAdmin() {
-  return useChange(({ id, is_admin }: { id: string; is_admin: boolean }) =>
-    api.put(`/api/users/${id}/admin`, { is_admin }),
-  )
-}
-
-export function useResetAuthenticator() {
-  return useChange((id: string) => api.delete(`/api/users/${id}/authenticator`))
-}
-
 export function useInviteUser() {
   return useChange((input: { email: string; name: string }) =>
     api.post<Invite>('/api/users', input),
   )
 }
 
-export function useResetLogin() {
-  return useChange((id: string) => api.post<Invite>(`/api/users/${id}/invite`))
+export function useSetAdmin(id: string) {
+  return useChange((is_admin: boolean) =>
+    api.put(`/api/users/${id}/admin`, { is_admin }),
+  )
 }
 
-export function useSetUserEnabled() {
-  return useChange(({ id, enabled }: { id: string; enabled: boolean }) =>
+export function useResetAuthenticator(id: string) {
+  return useChange(() => api.delete(`/api/users/${id}/authenticator`))
+}
+
+export function useResetLogin(id: string) {
+  return useChange(() => api.post<Invite>(`/api/users/${id}/invite`))
+}
+
+export function useSetUserEnabled(id: string) {
+  return useChange((enabled: boolean) =>
     api.put(`/api/users/${id}/enabled`, { enabled }),
   )
 }

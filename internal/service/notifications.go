@@ -24,11 +24,11 @@ func (s *Service) ListNotifications(ctx context.Context, actor model.User) ([]mo
 func (s *Service) ReadNotifications(ctx context.Context, actor model.User, id string) error {
 	filter := bson.D{{Key: "user_id", Value: actor.ID}, {Key: "read", Value: false}}
 	if id != "" {
-		objectID, err := bson.ObjectIDFromHex(id)
+		oid, err := objectID(id)
 		if err != nil {
-			return errNotFound
+			return err
 		}
-		filter = append(filter, bson.E{Key: "_id", Value: objectID})
+		filter = append(filter, bson.E{Key: "_id", Value: oid})
 	}
 	_, err := s.db.Collection(model.NotificationCollection).UpdateMany(ctx, filter, bson.D{{Key: "$set", Value: bson.D{{Key: "read", Value: true}}}})
 	if err != nil {
@@ -61,7 +61,17 @@ func (s *Service) notify(ctx context.Context, requestID bson.ObjectID, text stri
 
 // notifyApprovers tells everyone who can approve the current step.
 func (s *Service) notifyApprovers(ctx context.Context, req model.Request) error {
-	users, err := s.usersIn(ctx, req.WaitingFor)
+	text := fmt.Sprintf("%s asks for %s access to %s for %d minutes.", requesterName(req), req.Access, strings.Join(req.Resources, ", "), req.Minutes)
+	if q := req.Query; q != nil {
+		text = fmt.Sprintf("%s asks to run one %s on %s.%s.", requesterName(req), q.Operation, q.Database, q.Collection)
+	}
+	return s.notifyGroups(ctx, req, req.WaitingFor, text)
+}
+
+// notifyGroups tells the members of the groups about a request, but not who
+// asked.
+func (s *Service) notifyGroups(ctx context.Context, req model.Request, groups []string, text string) error {
+	users, err := s.usersIn(ctx, groups)
 	if err != nil {
 		return err
 	}
@@ -70,10 +80,6 @@ func (s *Service) notifyApprovers(ctx context.Context, req model.Request) error 
 		if u.Email != req.Requester.Email {
 			ids = append(ids, u.ID)
 		}
-	}
-	text := fmt.Sprintf("%s asks for %s access to %s for %d minutes.", requesterName(req), req.Access, strings.Join(req.Resources, ", "), req.Minutes)
-	if q := req.Query; q != nil {
-		text = fmt.Sprintf("%s asks to run one %s on %s.%s.", requesterName(req), q.Operation, q.Database, q.Collection)
 	}
 	return s.notify(ctx, req.ID, text, ids...)
 }

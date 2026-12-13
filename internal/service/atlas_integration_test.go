@@ -10,6 +10,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"go.mongodb.org/mongo-driver/v2/bson"
 
@@ -84,51 +85,113 @@ func TestAtlasQueries(t *testing.T) {
 	_, err = c.ask(c.dev, model.AccessRead, 10) // no query, on the self-hosted policy: still fine
 	c.want(err, nil)
 
-	// run asks, lets the lead approve and runs it as the developer.
-	run := func(policyID, operation, args string) (string, QueryResult) {
+	// run asks and lets the lead approve. leasegate runs it by itself.
+	run := func(policyID, operation, args string) (string, RequestResult) {
 		t.Helper()
 		req, err := ask(policyID, operation, "coupons", args)
 		c.want(err, nil)
-		_, err = c.RunRequest(ctx, c.dev, req.ID)
-		c.want(err, errRequestChanged) // not approved yet
+		c.want(c.runApproved(ctx), nil) // not approved yet: nothing runs
+		c.wantStatus(req.ID, model.StatusPending)
 		c.want(c.approve(c.lead, req.ID, ""), nil)
-		_, err = c.RunRequest(ctx, c.lead, req.ID)
-		c.want(err, errForbidden) // only the requester sees the result
-		res, err := c.RunRequest(ctx, c.dev, req.ID)
-		c.want(err, nil)
+		c.want(c.runApproved(ctx), nil)
+		c.want(c.runApproved(ctx), nil) // once
 		c.wantStatus(req.ID, model.StatusDone)
-		_, err = c.RunRequest(ctx, c.dev, req.ID)
-		c.want(err, errRequestChanged) // once
+		for _, other := range []model.User{c.lead, c.admin} {
+			_, err = c.GetResult(ctx, other, req.ID)
+			c.want(err, errForbidden) // only the requester sees the result
+			got, err := c.GetRequest(ctx, other, req.ID)
+			if err != nil || got.ResultUntil != nil {
+				t.Fatalf("GetRequest() = %+v, %v; want no result time for others", got, err)
+			}
+		}
+		res, err := c.GetResult(ctx, c.dev, req.ID)
+		c.want(err, nil)
 		return req.ID, res
 	}
 	id, res := run(people, "find", `{}`)
-	if res.Status != model.QueryDone || res.Result == nil || len(res.Result.Documents) != 1 {
+	if res.Error != "" || res.Result == nil || len(res.Result.Documents) != 1 {
 		t.Fatalf("find = %+v", res)
 	}
 	saved, err := c.ListQueries(ctx, c.lead, id)
 	if err != nil || len(saved) != 1 || saved[0].Documents != 1 {
 		t.Fatalf("ListQueries() = %+v, %v", saved, err)
 	}
-	if _, res := run(people, "updateMany", `{"filter":{},"update":{"$set":{"used":true}}}`); res.Status != model.QueryDone || res.Documents != 1 {
+	// One query gives two messages: approved, and ran. No "access has ended".
+	notes, err := c.ListNotifications(ctx, c.dev)
+	c.want(err, nil)
+	for _, n := range notes {
+		if strings.Contains(n.Text, "access has ended") {
+			t.Fatalf("notification of one query = %q", n.Text)
+		}
+	}
+	// The result is sealed, and gone after its time.
+	var stored model.QueryResult
+	oid, err := bson.ObjectIDFromHex(id)
+	c.want(err, nil)
+	c.want(c.db.Collection(model.ResultCollection).FindOne(ctx, bson.D{{Key: "_id", Value: oid}}).Decode(&stored), nil)
+	if strings.Contains(string(stored.Data), "coupons") {
+		t.Fatal("the result is stored in plain text")
+	}
+	c.clock = c.clock.Add(31 * time.Minute)
+	_, err = c.GetResult(ctx, c.dev, id)
+	c.want(err, errResultGone)
+	if got, err := c.GetRequest(ctx, c.dev, id); err != nil || !got.ResultDeleted || got.ResultUntil != nil {
+		t.Fatalf("GetRequest() = %+v, %v; want the result deleted", got, err)
+	}
+	c.want(c.SaveResultSettings(ctx, c.dev, SaveResultSettingsInput{Minutes: 5}), errForbidden)
+	c.want(c.SaveResultSettings(ctx, c.admin, SaveResultSettingsInput{Minutes: 5}), nil)
+
+	if _, res := run(people, "updateMany", `{"filter":{},"update":{"$set":{"used":true}}}`); res.Error != "" || res.Result.Count != 1 {
 		t.Fatalf("updateMany = %+v", res)
 	}
 	n, err := c.data.Collection("coupons").CountDocuments(ctx, bson.D{{Key: "used", Value: true}})
 	if err != nil || n != 1 {
 		t.Fatalf("changed documents = %d, %v", n, err)
 	}
+	// Why a write failed can hold data: only the requester gets it.
+	failedID, res := run(people, "updateMany", `{"filter":{},"update":{"$inc":{"name":1}}}`)
+	if !strings.Contains(res.Error, "coupons") && !strings.Contains(res.Error, "$inc") || res.Result != nil {
+		t.Fatalf("failed updateMany = %+v; want the reason of MongoDB", res)
+	}
+	if res.ExpiresAt.Sub(c.clock) != 5*time.Minute {
+		t.Fatalf("kept until %s, want 5 minutes", res.ExpiresAt)
+	}
+	for _, u := range []model.User{c.lead, c.dev} {
+		saved, err = c.ListQueries(ctx, u, failedID)
+		if err != nil || len(saved) != 1 || saved[0].Status != model.QueryFailed || saved[0].Error != "" {
+			t.Fatalf("ListQueries() = %+v, %v; want no reason in the log of queries", saved, err)
+		}
+	}
+	// The requester lost the right between the approval and the run.
+	req, err := ask(people, "find", "coupons", `{}`)
+	c.want(err, nil)
+	c.want(c.approve(c.lead, req.ID, ""), nil)
+	c.want(c.setGroups(ctx, c.dev, nil), nil)
+	c.want(c.runApproved(ctx), nil)
+	c.wantStatus(req.ID, model.StatusCancelled)
+	c.want(c.setGroups(ctx, c.dev, []string{"developers"}), nil)
 
 	// The same for people on a self-hosted cluster, with a temporary user.
 	p.ClusterID, p.Name = "prod", "exact queries"
-	if _, res := run(c.newPolicy(p), "count", `{}`); res.Result == nil || res.Result.Count != 1 {
+	selfHosted, res := run(c.newPolicy(p), "count", `{}`)
+	if res.Result == nil || res.Result.Count != 1 {
 		t.Fatalf("count on self-hosted = %+v", res)
+	}
+	notes, err = c.ListNotifications(ctx, c.dev)
+	c.want(err, nil)
+	for _, n := range notes {
+		if n.RequestID.Hex() == selfHosted && strings.Contains(n.Text, "access has ended") {
+			t.Fatalf("notification of one query = %q", n.Text)
+		}
 	}
 	c.noQueryUsers()
 
 	// Agents on Atlas: reads run, writes wait for a person.
 	p.ClusterID, p.Name, p.Queries, p.Agents = "atlas", "atlas agents", false, model.AgentQuery
 	agents := c.newPolicy(p)
+	c.dev.LoggedInAt = c.clock // the clock moved past the fresh login
 	agent := c.agentOf(c.dev, "helper")
-	req, err := c.CreateRequest(ctx, agent, CreateRequestInput{PolicyID: agents, Resources: []string{coupons},
+	req, err = c.CreateRequest(ctx, agent, CreateRequestInput{PolicyID: agents, Resources: []string{coupons},
 		Access: model.AccessWrite, Minutes: 10, Reason: "fix"})
 	c.want(err, nil)
 	c.want(c.approve(c.lead, req.ID, ""), nil)

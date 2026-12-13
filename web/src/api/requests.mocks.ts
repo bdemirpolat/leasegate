@@ -1,6 +1,6 @@
 import { http, HttpResponse } from 'msw'
 import type { Cluster } from './clusters'
-import type { Notification } from './me'
+import type { Notification } from './notifications'
 import type { Policy } from './policies'
 import type { AccessRequest } from './requests'
 
@@ -105,5 +105,4 @@ export const accessRequest: AccessRequest = {
   can_take: false,
   can_new_password: false,
   can_revoke: false,
-  can_run: false,
 }

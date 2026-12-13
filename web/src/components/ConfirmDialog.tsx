@@ -14,6 +14,10 @@ type Props<In> = {
   change: UseMutationResult<unknown, Error, In>
   input: In
   onClose: () => void
+  /** 'primary' when it gives something and does not take it away. */
+  variant?: 'primary' | 'danger'
+  /** When the server refused, for example to empty a used code. */
+  onError?: () => void
 }
 
 /** Asks before a change that is hard to take back. Closes when it worked. */
@@ -25,14 +29,18 @@ export function ConfirmDialog<In>({
   change,
   input,
   onClose,
+  variant = 'danger',
+  onError,
 }: Props<In>) {
   return (
     <Dialog title={title} onClose={onClose}>
-      <Form onSubmit={() => change.mutate(input, { onSuccess: onClose })}>
-        {change.error && <Alert>{change.error.message}</Alert>}
+      <Form
+        onSubmit={() => change.mutate(input, { onSuccess: onClose, onError })}
+      >
         {children}
+        {change.error && <Alert>{change.error.message}</Alert>}
         <FormButtons>
-          <Button type="submit" variant="danger" disabled={change.isPending}>
+          <Button type="submit" variant={variant} disabled={change.isPending}>
             {confirmLabel}
           </Button>
           <Button variant="secondary" onClick={onClose}>

@@ -67,6 +67,7 @@ func TestCheck(t *testing.T) {
 		{"grantRole", "Create a test user"},
 		{"dropUser", "Remove the test user"},
 		{"inprog", "Remove the test user"},
+		{"killop", "The admin user can stop running queries"},
 		{"changeOwnPassword", "The admin user can change its own password"},
 	}
 	for _, tt := range tests {

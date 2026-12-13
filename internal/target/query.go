@@ -243,6 +243,7 @@ func queryError(err error) error {
 	var mine *QueryError
 	var command mongo.CommandError
 	var write mongo.BulkWriteException
+	var one mongo.WriteException
 	switch {
 	case errors.As(err, &mine):
 		return mine
@@ -256,6 +257,8 @@ func queryError(err error) error {
 		return &QueryError{Reason: command.Name + ": " + command.Message}
 	case errors.As(err, &write) && len(write.WriteErrors) > 0:
 		return &QueryError{Reason: write.WriteErrors[0].Message}
+	case errors.As(err, &one) && len(one.WriteErrors) > 0:
+		return &QueryError{Reason: one.WriteErrors[0].Message}
 	}
 	return safe(err)
 }

@@ -50,11 +50,7 @@ func (s *Service) TakeAccess(ctx context.Context, actor model.User, id string) (
 	if req.ApprovedAt == nil || s.now().Sub(*req.ApprovedAt) > takeWithin {
 		return Credentials{}, errTakenTooLate
 	}
-	policy, err := findOne[model.Policy](ctx, s.db.Collection(model.PolicyCollection), req.PolicyID)
-	if err != nil {
-		return Credentials{}, err
-	}
-	if err := v.coversRequest(policy, req); err != nil {
+	if err := s.checkPolicy(ctx, v, req); err != nil {
 		return Credentials{}, err
 	}
 	var cred Credentials
@@ -67,45 +63,105 @@ func (s *Service) TakeAccess(ctx context.Context, actor model.User, id string) (
 
 // giveAccess saves the grant of an approved request and creates its user.
 func (s *Service) giveAccess(ctx context.Context, actor model.User, req model.Request, cluster *target.Cluster) (Credentials, error) {
-	grant := model.Grant{ID: bson.NewObjectID(), RequestID: req.ID, ClusterID: req.ClusterID,
-		ExpiresAt: s.now().Add(time.Duration(req.Minutes) * time.Minute), EndStatus: model.StatusExpired}
+	grant := newGrant(req, s.now().Add(time.Duration(req.Minutes)*time.Minute), model.StatusExpired)
+	if err := s.activate(ctx, actor, req, grant, grantDetails(grant)); err != nil {
+		return Credentials{}, err
+	}
+	return s.createUser(ctx, req, grant, cluster, func(ctx context.Context) error { return s.undoGrant(ctx, actor, req, grant) })
+}
+
+// newGrant is a new temporary user of a request.
+func newGrant(req model.Request, expiresAt time.Time, endStatus string) model.Grant {
+	grant := model.Grant{ID: bson.NewObjectID(), RequestID: req.ID, ClusterID: req.ClusterID, ExpiresAt: expiresAt, EndStatus: endStatus}
 	grant.Username = "jit_" + grant.ID.Hex()
-	err := s.inTx(ctx, func(ctx context.Context) error {
+	return grant
+}
+
+func grantDetails(g model.Grant) string {
+	return g.Username + " until " + g.ExpiresAt.UTC().Format(time.RFC3339)
+}
+
+// insertGrant saves a grant before its user exists, so the job removes it also
+// after a crash.
+func (s *Service) insertGrant(ctx context.Context, grant model.Grant) error {
+	if _, err := s.db.Collection(model.GrantCollection).InsertOne(ctx, grant); err != nil {
+		return fmt.Errorf("save grant: %w", err)
+	}
+	return nil
+}
+
+// activate starts the time of an approved request with its grant.
+func (s *Service) activate(ctx context.Context, actor model.User, req model.Request, grant model.Grant, details string) error {
+	return s.inTx(ctx, func(ctx context.Context) error {
 		if err := s.changeRequest(ctx, req.ID, bson.D{{Key: "status", Value: model.StatusApproved}},
 			bson.D{{Key: "status", Value: model.StatusActive}, {Key: "expires_at", Value: grant.ExpiresAt}, {Key: "grant_id", Value: grant.ID}}); err != nil {
 			return err
 		}
-		if _, err := s.db.Collection(model.GrantCollection).InsertOne(ctx, grant); err != nil {
-			return fmt.Errorf("save grant: %w", err)
+		if err := s.insertGrant(ctx, grant); err != nil {
+			return err
 		}
 		event := requestEvent(byUser(actor, model.ActionGrantCreated), req)
-		event.Details = grant.Username + " until " + grant.ExpiresAt.UTC().Format(time.RFC3339)
+		event.Details = details
 		return s.audit(ctx, event)
 	})
-	if err != nil {
-		return Credentials{}, err
-	}
+}
 
+// createUser creates the temporary user of a saved grant. undo runs when the
+// database refuses.
+func (s *Service) createUser(ctx context.Context, req model.Request, grant model.Grant, cluster *target.Cluster,
+	undo func(context.Context) error) (Credentials, error) {
 	password := rand.Text()
+	// revoked removes the user of a grant that somebody ended while it was being
+	// created: the job then found no user to remove.
+	revoked := func(cause error) (Credentials, error) {
+		return Credentials{}, errors.Join(cause, cluster.RemoveUser(context.WithoutCancel(ctx), grant.Username), errRequestChanged)
+	}
 	if err := cluster.CreateUser(ctx, target.Grant{Username: grant.Username, Password: password, Resources: req.Resources, Write: req.Access == model.AccessWrite}); err != nil {
 		saved, findErr := findOne[model.Grant](context.WithoutCancel(ctx), s.db.Collection(model.GrantCollection), grant.ID)
 		if findErr == nil && !saved.ExpiresAt.After(s.now()) {
-			return Credentials{}, errors.Join(cluster.RemoveUser(context.WithoutCancel(ctx), grant.Username), errRequestChanged)
+			return revoked(nil)
 		}
 		s.log.ErrorContext(ctx, "create temporary user failed", "cluster", req.ClusterID, "user", grant.Username, "error", err)
-		if err := s.undoGrant(context.WithoutCancel(ctx), actor, req, grant); err != nil {
+		if err := undo(context.WithoutCancel(ctx)); err != nil {
 			s.log.ErrorContext(ctx, "undo grant failed, it ends at its normal time", "user", grant.Username, "error", err)
 		}
 		return Credentials{}, errTakeFailed
 	}
-	// Somebody may have revoked it while the user was being created. The job
-	// then found no user to remove, so it is removed here.
 	saved, err := findOne[model.Grant](ctx, s.db.Collection(model.GrantCollection), grant.ID)
 	if err != nil || !saved.ExpiresAt.After(s.now()) {
-		return Credentials{}, errors.Join(err, cluster.RemoveUser(context.WithoutCancel(ctx), grant.Username), errRequestChanged)
+		return revoked(err)
 	}
 	return Credentials{Username: grant.Username, Password: password, ExpiresAt: grant.ExpiresAt,
 		URI: cluster.UserURI(grant.Username, password)}, nil
+}
+
+// openWindow starts the time of a query access at its first query. The grant
+// has no user: it only makes the job end the access.
+func (s *Service) openWindow(ctx context.Context, actor model.User, req model.Request) (model.Request, error) {
+	if req.Status == model.StatusApproved {
+		if req.ApprovedAt == nil || s.now().Sub(*req.ApprovedAt) > takeWithin {
+			return req, errTakenTooLate
+		}
+		grant := newGrant(req, s.now().Add(time.Duration(req.Minutes)*time.Minute), model.StatusExpired)
+		grant.NoUser = true
+		err := s.activate(ctx, actor, req, grant, "queries until "+grant.ExpiresAt.UTC().Format(time.RFC3339))
+		if err != nil {
+			return req, err
+		}
+		req.Status, req.ExpiresAt = model.StatusActive, &grant.ExpiresAt
+	}
+	if !s.open(req) {
+		return req, errAccessNotOpen
+	}
+	return req, nil
+}
+
+// inUse matches a request whose access was not ended.
+var inUse = bson.D{{Key: "status", Value: model.StatusActive}, {Key: "end_note", Value: bson.D{{Key: "$in", Value: bson.A{nil, ""}}}}}
+
+// open is true while the access of a request can be used.
+func (s *Service) open(r model.Request) bool {
+	return r.Status == model.StatusActive && r.EndNote == "" && r.ExpiresAt != nil && r.ExpiresAt.After(s.now())
 }
 
 // undoGrant lets the requester try again. The job removes what was created.
@@ -135,14 +191,10 @@ func (s *Service) NewPassword(ctx context.Context, actor model.User, id string) 
 	if !v.is(req.Requester) || req.Mode == model.AgentQuery {
 		return Credentials{}, errForbidden
 	}
-	if req.Status != model.StatusActive || req.EndNote != "" || req.ExpiresAt == nil || !req.ExpiresAt.After(s.now()) {
+	if !s.open(req) {
 		return Credentials{}, errRequestChanged
 	}
-	policy, err := findOne[model.Policy](ctx, s.db.Collection(model.PolicyCollection), req.PolicyID)
-	if err != nil {
-		return Credentials{}, err
-	}
-	if err := v.coversRequest(policy, req); err != nil {
+	if err := s.checkPolicy(ctx, v, req); err != nil {
 		return Credentials{}, err
 	}
 	var cred Credentials
@@ -156,27 +208,19 @@ func (s *Service) NewPassword(ctx context.Context, actor model.User, id string) 
 // replaceAccess removes any previous temporary user for req and creates a new
 // one keeping req.ExpiresAt.
 func (s *Service) replaceAccess(ctx context.Context, actor model.User, req model.Request, cluster *target.Cluster) (Credentials, error) {
-	grant := model.Grant{
-		ID:        bson.NewObjectID(),
-		RequestID: req.ID,
-		ClusterID: req.ClusterID,
-		ExpiresAt: *req.ExpiresAt,
-		EndStatus: model.StatusExpired,
-	}
-	grant.Username = "jit_" + grant.ID.Hex()
+	grant := newGrant(req, *req.ExpiresAt, model.StatusExpired)
 	err := s.inTx(ctx, func(ctx context.Context) error {
-		active := bson.D{{Key: "status", Value: model.StatusActive}, {Key: "end_note", Value: bson.D{{Key: "$in", Value: bson.A{nil, ""}}}}}
-		if err := s.changeRequest(ctx, req.ID, active, bson.D{{Key: "grant_id", Value: grant.ID}}); err != nil {
+		if err := s.changeRequest(ctx, req.ID, inUse, bson.D{{Key: "grant_id", Value: grant.ID}}); err != nil {
 			return err
 		}
 		if err := s.expireGrants(ctx, req.ID, ""); err != nil {
 			return err
 		}
-		if _, err := s.db.Collection(model.GrantCollection).InsertOne(ctx, grant); err != nil {
-			return fmt.Errorf("save grant: %w", err)
+		if err := s.insertGrant(ctx, grant); err != nil {
+			return err
 		}
 		event := requestEvent(byUser(actor, model.ActionGrantReplaced), req)
-		event.Details = grant.Username + " until " + grant.ExpiresAt.UTC().Format(time.RFC3339)
+		event.Details = grantDetails(grant)
 		return s.audit(ctx, event)
 	})
 	if err != nil {
@@ -194,27 +238,7 @@ func (s *Service) replaceAccess(ctx context.Context, actor model.User, req model
 		return Credentials{}, errTakeFailed
 	}
 
-	password := rand.Text()
-	if err := cluster.CreateUser(ctx, target.Grant{Username: grant.Username, Password: password, Resources: req.Resources, Write: req.Access == model.AccessWrite}); err != nil {
-		saved, findErr := findOne[model.Grant](context.WithoutCancel(ctx), s.db.Collection(model.GrantCollection), grant.ID)
-		if findErr == nil && !saved.ExpiresAt.After(s.now()) {
-			return Credentials{}, errors.Join(cluster.RemoveUser(context.WithoutCancel(ctx), grant.Username), errRequestChanged)
-		}
-		s.log.ErrorContext(ctx, "create temporary user failed", "cluster", req.ClusterID, "user", grant.Username, "error", err)
-		if err := s.undoReplace(context.WithoutCancel(ctx), actor, req, grant); err != nil {
-			s.log.ErrorContext(ctx, "undo replaced grant failed", "user", grant.Username, "error", err)
-		}
-		return Credentials{}, errTakeFailed
-	}
-
-	// Another NewPassword or RevokeAccess may have superseded this grant while
-	// CreateUser was running. Remove the user immediately if so.
-	saved, err := findOne[model.Grant](ctx, s.db.Collection(model.GrantCollection), grant.ID)
-	if err != nil || !saved.ExpiresAt.After(s.now()) {
-		return Credentials{}, errors.Join(err, cluster.RemoveUser(context.WithoutCancel(ctx), grant.Username), errRequestChanged)
-	}
-	return Credentials{Username: grant.Username, Password: password, ExpiresAt: grant.ExpiresAt,
-		URI: cluster.UserURI(grant.Username, password)}, nil
+	return s.createUser(ctx, req, grant, cluster, func(ctx context.Context) error { return s.undoReplace(ctx, actor, req, grant) })
 }
 
 // undoReplace records that the new user was not created. Its grant stays, so
@@ -302,6 +326,7 @@ func (s *Service) RunJobs(ctx context.Context) {
 	var others sync.WaitGroup
 	defer others.Wait()
 	others.Go(func() { s.runEvery(ctx, emailEvery, "send emails", s.sendEmails) })
+	others.Go(func() { s.runEvery(ctx, runQueriesEvery, "run approved queries", s.runApproved) })
 	others.Go(func() { s.runEvery(ctx, time.Minute, "sync groups", s.syncDue) })
 	others.Go(func() { s.runEvery(ctx, settingsEvery, "read settings", s.readSettings) })
 	ticker := time.NewTicker(revokeEvery)
@@ -359,8 +384,7 @@ func (s *Service) runEvery(ctx context.Context, every time.Duration, name string
 // endLostRights revokes active access that the requester could not ask for
 // any more: they left the group, or the policy or the database changed.
 func (s *Service) endLostRights(ctx context.Context) error {
-	active, err := find[model.Request](ctx, s.db.Collection(model.RequestCollection),
-		bson.D{{Key: "status", Value: model.StatusActive}, {Key: "end_note", Value: bson.D{{Key: "$in", Value: bson.A{nil, ""}}}}})
+	active, err := find[model.Request](ctx, s.db.Collection(model.RequestCollection), inUse)
 	if err != nil {
 		return err
 	}
@@ -402,11 +426,22 @@ func (s *Service) stillCovered(ctx context.Context, r model.Request) (bool, erro
 	if err != nil {
 		return false, err
 	}
-	policy, err := findOne[model.Policy](ctx, s.db.Collection(model.PolicyCollection), r.PolicyID)
-	if errors.Is(err, errNotFound) {
+	err = s.checkPolicy(ctx, v, r)
+	var refused *Error
+	if errors.As(err, &refused) { // the policy is gone or gives less now
 		return false, nil
 	}
-	return err == nil && v.coversRequest(policy, r) == nil, err
+	return err == nil, err
+}
+
+// checkPolicy checks that the policy of a request still gives the viewer this
+// access.
+func (s *Service) checkPolicy(ctx context.Context, v viewer, r model.Request) error {
+	policy, err := findOne[model.Policy](ctx, s.db.Collection(model.PolicyCollection), r.PolicyID)
+	if err != nil {
+		return err
+	}
+	return v.coversRequest(policy, r)
 }
 
 // wakeRevoker makes the job run now.
@@ -476,8 +511,11 @@ func (s *Service) removeGrant(ctx context.Context, g model.Grant) error {
 		if err := s.changeRequest(ctx, req.ID, bson.D{{Key: "status", Value: model.StatusActive}}, bson.D{{Key: "status", Value: g.EndStatus}}); err != nil {
 			return err
 		}
-		if err := s.notify(ctx, req.ID, "Your access has ended ("+g.EndStatus+").", req.Requester.ID); err != nil {
-			return err
+		// One query of a person that ran already said so: they never held access.
+		if req.Query == nil || g.EndStatus != model.StatusDone {
+			if err := s.notify(ctx, req.ID, "Your access has ended ("+g.EndStatus+").", req.Requester.ID); err != nil {
+				return err
+			}
 		}
 		event := requestEvent(model.AuditEvent{Actor: model.ActorSystem, Action: model.ActionGrantEnded}, req)
 		event.Details = g.Username + " " + g.EndStatus + ". " + req.EndNote
