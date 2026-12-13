@@ -13,4 +13,5 @@ passwords, connection strings or data.
 
 ## Versions
 
-There is no release yet. Fixes go to the `master` branch.
+Fixes go to the `master` branch and into the next release. Only the newest
+release gets fixes.
