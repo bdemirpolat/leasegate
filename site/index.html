@@ -164,8 +164,24 @@
 
       <section class="wrap" id="security">
         <h2>Security</h2>
+        <p>
+          Your MongoDB and Atlas connection strings are the most sensitive thing
+          you give leasegate.
+        </p>
         <ul class="list">
-          <li>Database passwords are stored encrypted and never shown again.</li>
+          <li>Only admins can add or replace a connection string.</li>
+          <li>
+            Nobody can read it back, also not an admin. No page and no API
+            returns it.
+          </li>
+          <li>
+            It is stored encrypted (AES-256-GCM). The key is not in the database.
+          </li>
+          <li>
+            Only the server uses it. Developers and agents never see it. Whoever
+            has both the server's key and its database can decrypt it, so protect
+            the server.
+          </li>
           <li>Temporary passwords are shown once and never stored.</li>
           <li>TLS to your databases, unless an admin turns it off.</li>
           <li>Logs hold no passwords, tokens or connection strings.</li>

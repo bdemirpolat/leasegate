@@ -150,6 +150,13 @@ h1 {
   color: var(--brand);
 }
 
+/* Four steps: never three in a row with one left alone. */
+@media (min-width: 40rem) and (max-width: 60rem) {
+  .steps {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
 .list {
   padding-left: 1.25rem;
 }

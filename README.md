@@ -176,10 +176,31 @@ Good to know:
 
 ## Security
 
-- Database passwords and client secrets are stored encrypted, with a key that
-  is not in the database. They are never shown again.
-- The admin password of a managed database is changed to a random one that
-  only leasegate knows (you can turn this off).
+### Your connection strings
+
+The connection strings of your MongoDB and Atlas databases are the most
+sensitive thing you give leasegate.
+
+- **Only admins can add or replace them.** Every other request to do so is
+  refused by the server.
+- **Nobody can read them back.** No page and no API returns them, also not to
+  an admin. People who manage a database see its name and settings only.
+- **Stored encrypted** (AES-256-GCM), one value per database. The key comes
+  from `LEASEGATE_SECRET_KEY` and is not in the database. A copy of the
+  database alone does not give them away.
+- **Only the server uses them**, to make and remove temporary users or to run
+  approved queries. They are never logged or sent to a browser, an agent or a
+  developer.
+- With an admin user, leasegate changes its password to a random one that
+  nobody knows (you can turn this off). Users of a queries-only database and
+  of Atlas keep the password you gave them.
+
+The limit: whoever has the server's secret key **and** its database can
+decrypt them. Protect the server and keep the key apart from backups.
+
+### Everything else
+
+- Client secrets and other stored secrets are encrypted the same way.
 - TLS is required to managed databases, unless an admin turns it off.
 - Temporary passwords are shown once and never stored.
 - Logs hold no passwords, tokens or connection strings.
