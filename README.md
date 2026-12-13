@@ -186,7 +186,9 @@ right. For a database you add as queries only, and on Atlas, the users you
 give it can read, and write if you add a write user.
 
 CI checks the Go and npm packages for known vulnerabilities on every change
-and once a week, and Dependabot proposes updates. To report a problem, see
+and once a week, and Dependabot proposes updates. Security fixes of Go and npm
+packages that are not a major step are merged automatically when all CI jobs
+pass; a person merges everything else. To report a problem, see
 [SECURITY.md](SECURITY.md).
 
 The design and its reasons are in [docs/design.md](docs/design.md).

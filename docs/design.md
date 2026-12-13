@@ -980,7 +980,9 @@ target, so:
   root password.
 
 - Dependencies: CI runs `govulncheck` and `npm audit` on every change and once
-  a week. Dependabot proposes updates; a person merges them. Actions in CI are
+  a week. Dependabot proposes updates. CI merges a Go or npm security fix by
+  itself when it is not a major step and every job passed; a person merges all
+  other updates. Actions in CI are
   pinned to a commit. npm packages cannot run install scripts (`web/.npmrc`).
 - Problems are reported privately (`SECURITY.md`).
 

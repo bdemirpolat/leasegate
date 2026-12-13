@@ -1,6 +1,8 @@
 # Dependabot opens a pull request when a dependency has an update, and CI tests
 # it. Security fixes come at once. Other updates come weekly, one pull request
 # per ecosystem, and only a week after their release.
+# Go and npm security fixes without a major step are in the group "security":
+# CI merges those when every check passes (job automerge in ci.yml).
 version: 2
 updates:
   - package-ecosystem: gomod
@@ -12,6 +14,9 @@ updates:
     groups:
       go:
         update-types: [minor, patch]
+      security:
+        applies-to: security-updates
+        update-types: [minor, patch]
   - package-ecosystem: npm
     directory: /web
     schedule:
@@ -20,6 +25,9 @@ updates:
       default-days: 7
     groups:
       web:
+        update-types: [minor, patch]
+      security:
+        applies-to: security-updates
         update-types: [minor, patch]
   - package-ecosystem: github-actions
     directory: /
