@@ -67,9 +67,18 @@ export function PolicyStory({
               The time starts at its first query.
             </p>
             <Muted>
-              A read returns at most 100 documents.
-              {write &&
-                ' Every write waits until an approver of this policy approves it.'}
+              A read returns at most 100 documents. All reads of one request
+              share at most <Value>{p.max_read_documents}</Value> documents and{' '}
+              <Value>{p.max_read_mb}</Value> MB.
+              {write && (
+                <>
+                  {' '}
+                  Every write waits until a person who approves for this policy
+                  approves it. One write changes at most{' '}
+                  <Value>{p.max_write_documents}</Value> documents, and only
+                  those that matched when the agent asked.
+                </>
+              )}
             </Muted>
           </li>
         ) : (

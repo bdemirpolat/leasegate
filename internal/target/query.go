@@ -1,6 +1,7 @@
 package target
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -31,7 +32,12 @@ const (
 	OpInsertMany = "insertMany"
 	OpUpdateMany = "updateMany"
 	OpDeleteMany = "deleteMany"
+	// OpIDs reads the _id of up to Limit matching documents, to pin a write to
+	// them. Nobody can send it.
+	OpIDs = "ids"
 )
+
+const maxIDBytes = 1 << 20
 
 // Query is one operation on one collection.
 type Query struct {
@@ -45,6 +51,7 @@ type Query struct {
 	Update     any
 	Documents  []any
 	Limit      int // of find and aggregate, at most MaxDocuments
+	MaxBytes   int // of their documents, 0 or more than 1 MB: 1 MB
 }
 
 // Result of a query.
@@ -52,6 +59,7 @@ type Result struct {
 	Documents []json.RawMessage `json:"documents,omitempty"`
 	Count     int64             `json:"count"` // counted, returned or changed
 	Truncated bool              `json:"truncated,omitempty"`
+	IDs       []bson.RawValue   `json:"-"` // of OpIDs
 }
 
 // QueryError is why the database refused a query. It is safe to show to who
@@ -169,6 +177,10 @@ func run(ctx context.Context, col *mongo.Collection, q Query) (Result, error) {
 	if limit <= 0 || limit > MaxDocuments {
 		limit = MaxDocuments
 	}
+	maxBytes := q.MaxBytes
+	if maxBytes <= 0 || maxBytes > maxResult {
+		maxBytes = maxResult
+	}
 	filter := q.Filter
 	if filter == nil {
 		filter = bson.D{}
@@ -183,13 +195,17 @@ func run(ctx context.Context, col *mongo.Collection, q Query) (Result, error) {
 			opts.SetSort(q.Sort)
 		}
 		cur, err := col.Find(ctx, filter, opts)
-		return read(ctx, cur, err, limit)
+		return read(ctx, cur, err, limit, maxBytes)
 	case OpAggregate:
 		cur, err := col.Aggregate(ctx, q.Pipeline, options.Aggregate().SetBatchSize(int32(limit)+1))
-		return read(ctx, cur, err, limit)
+		return read(ctx, cur, err, limit, maxBytes)
 	case OpCount:
 		n, err := col.CountDocuments(ctx, filter)
 		return Result{Count: n}, err
+	case OpIDs:
+		opts := options.Find().SetProjection(bson.D{{Key: "_id", Value: 1}}).SetLimit(int64(q.Limit))
+		cur, err := col.Find(ctx, filter, opts)
+		return readIDs(ctx, cur, err)
 	case OpInsertMany:
 		res, err := col.InsertMany(ctx, q.Documents)
 		if err != nil {
@@ -212,7 +228,7 @@ func run(ctx context.Context, col *mongo.Collection, q Query) (Result, error) {
 	return Result{}, &QueryError{Reason: "unknown operation"}
 }
 
-func read(ctx context.Context, cur *mongo.Cursor, err error, limit int) (Result, error) {
+func read(ctx context.Context, cur *mongo.Cursor, err error, limit, maxBytes int) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
@@ -224,13 +240,34 @@ func read(ctx context.Context, cur *mongo.Cursor, err error, limit int) (Result,
 		if err != nil {
 			return Result{}, fmt.Errorf("encode document: %w", err)
 		}
-		if size += len(doc); len(res.Documents) == limit || size > maxResult {
+		if size += len(doc); len(res.Documents) == limit || size > maxBytes {
 			res.Truncated = true
 			break
 		}
 		res.Documents = append(res.Documents, doc)
 	}
 	res.Count = int64(len(res.Documents))
+	return res, cur.Err()
+}
+
+func readIDs(ctx context.Context, cur *mongo.Cursor, err error) (Result, error) {
+	if err != nil {
+		return Result{}, err
+	}
+	defer cur.Close(context.WithoutCancel(ctx)) //nolint:errcheck // the server frees it anyway
+	res, size := Result{}, 0
+	for cur.Next(ctx) {
+		id, err := cur.Current.LookupErr("_id")
+		if err != nil {
+			return Result{}, &QueryError{Reason: "not allowed: a matching document has no _id"}
+		}
+		if size += len(id.Value); size > maxIDBytes {
+			return Result{}, &QueryError{Reason: "not allowed: the _id values of this write are too big together"}
+		}
+		id.Value = bytes.Clone(id.Value) // the cursor reuses its memory
+		res.IDs = append(res.IDs, id)
+	}
+	res.Count = int64(len(res.IDs))
 	return res, cur.Err()
 }
 

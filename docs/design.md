@@ -439,12 +439,12 @@ more than the admin gives to agents.
   code, and a code is there to prove that a person acts.
 - Everything else is as for a person: the owner must be in the approver groups
   now, never the own request or the own agent's request, one step per person.
-- This covers requests and writes of queries. For a write, no step of the
-  request may need a code.
+- This covers requests only. A write of a query is approved by a person
+  (4.8).
 - Tools for such a key: `list_approvals`, `approve_request`, `reject_request`,
-  `approve_query`, `reject_query`. The audit log shows the agent's name.
-- Known risk: the reason and the query are text of the requester, and can try
-  to steer the agent. That is why both switches are off by default.
+  `reject_query`. The audit log shows the agent's name.
+- Known risk: the reason is text of the requester, and can try to steer the
+  agent. That is why both switches are off by default.
 
 **Queries through leasegate**
 1. The agent asks for access, people approve. The time starts at the first
@@ -455,9 +455,9 @@ more than the admin gives to agents.
    write request, so `$out` and `$merge` cannot write.
 3. A read returns at most 100 documents and 1 MB, and may run 10 seconds.
 4. A write (`insertMany`, `updateMany`, `deleteMany`) does not run. leasegate
-   counts the matching documents, and an approver of the request (not the
-   owner) approves or rejects that one query, with a code if a step of the
-   policy needs one. It runs once. It is never run again by itself.
+   reads which documents match (4.8), and a person who approves for the request
+   (not the owner) approves or rejects that one query, with a code if a step of
+   the policy needs one. It runs once. It is never run again by itself.
 5. Every query is saved with its text, result count and who decided, and is
    shown on the request page. The results are not saved. The query text is in
    the metadata database, never in the server log.
@@ -469,6 +469,74 @@ Tools: `list_access`, `request_access`, `get_request`, `get_credentials`,
 
 **Not covered:** what the agent does with data after it reads it, and database
 passwords that the agent can find elsewhere (for example in a `.env` file).
+
+### 4.8 Limits for agents (private fields planned, the rest built)
+
+These limits work only for agents in **query** mode, because leasegate sees
+every query there. A temporary user (`credential`) connects to MongoDB
+directly, so no limit below can apply to it. The policy form says this.
+
+**Safe writes**
+- A policy has `max_write_documents` (default 100, at most 10,000).
+- When an agent sends `updateMany` or `deleteMany`, leasegate reads the `_id`
+  of the matching documents and saves them with the query. More than the limit,
+  or more than 1 MB of ids: refused at once, nobody is asked.
+- After the approval the write runs with `{$and: [filter, {_id: {$in: ids}}]}`.
+  So it changes only documents that the approver's count included. A document
+  that starts to match later is not touched. One that no longer matches is
+  skipped, and the result shows the smaller number.
+- `insertMany`: the number of documents must be within the limit.
+- The limit of the policy is checked again at approval. The ids are deleted
+  after the decision.
+- Agents can no longer approve a write (`approve_query` is removed, they may
+  still reject). A write always needs a person. This changes the decision in
+  4.7 "Agents that approve".
+
+**Read limit**
+- A policy has `max_read_documents` (default 1,000) and `max_read_mb`
+  (default 5). Both count over one request. An old policy gets the defaults.
+- Both are needed: `$group` with `$push: "$$ROOT"` returns a whole collection as
+  one document.
+- Every query costs at least one document, also `count` and a failed one. The
+  error text of MongoDB counts as bytes, because it can quote data, and is cut
+  at 1 KB. A proposed write costs one document.
+- The counters are on the request. leasegate reserves the most a query can
+  return before it runs and gives back the rest after, so queries at the same
+  moment cannot pass the limit. A read returns no more than what is left.
+- At the limit: `read_limit_reached`. The agent must ask again, so somebody
+  approves again, also for a write. Running an approved write costs nothing.
+  A person's one approved query (4.4) has no read limit.
+- `list_access` shows the limits, `get_request` shows what is left. The request
+  page shows what was read, and what this agent read in the last 24 hours.
+
+**Private fields** (not built)
+- They belong to a database, not to a policy: per `db.collection`, a list of
+  field paths (`email`, `profile.phone`). So no new policy can forget them.
+  Cluster managers edit them. Every change is audited.
+- They apply to agents only. People see what their policy gives.
+- leasegate puts `$unset` of these fields in front of every agent read.
+  `find` and `count` run as a pipeline. So a private field cannot be returned,
+  filtered, sorted or copied. A `sort` on other fields goes before `$unset`, to
+  keep the index. Find-only projection operators stop working.
+- On such a collection only the aggregation stages of `target.Check` are
+  allowed (no `$lookup`, `$unionWith`, ...). `$geoNear` is refused.
+- On a database with private fields, agents cannot query a view, because a view
+  can show the field under another name.
+- No agent writes on a collection with private fields. A filter or an update
+  could read the field (`$rename`, `$set: {note: "$email"}`, matched counts).
+- No `credential` access for agents on a collection with private fields. This
+  is checked when a policy is saved, at request, and at take. Adding a private
+  field ends such access that is open.
+- We do not use MongoDB views for this: views need write access to the managed
+  database and do not work on queries only clusters. The price: leasegate, not
+  MongoDB, hides the fields.
+- Not covered: a new field with private data, a renamed collection, and copies
+  of the data in other collections.
+
+Tried on MongoDB 8.0: after `$unset`, a filter, `$expr`, `$$ROOT` and a sort
+see nothing of the field; `$unionWith` gets it back, so the stage list is
+needed. `$match` after `$unset` still uses the index, `$sort` after it does
+not.
 
 ## 5. Identity
 

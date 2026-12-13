@@ -30,6 +30,11 @@ export type SavePolicyInput = {
   agents?: AgentMode
   /** People only: one approved query at a time, and no temporary user. */
   queries?: boolean
+  /** Agents that write through leasegate: documents per write. */
+  max_write_documents?: number
+  /** Agents in query mode: what one request may read. */
+  max_read_documents?: number
+  max_read_mb?: number
 }
 
 /** What the "Used by" list of a policy holds. */

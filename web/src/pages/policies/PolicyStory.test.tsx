@@ -59,3 +59,20 @@ test('shows gaps for what is not filled in yet', () => {
   expect(ask).toContain('Someone in ... asks for access to ...')
   expect(ask).toContain('only to read')
 })
+
+test('tells how much one write of an agent may change', () => {
+  render(
+    <PolicyStory
+      policy={{
+        ...empty,
+        agents: 'query',
+        access: 'write',
+        max_write_documents: 25,
+        max_read_documents: 500,
+        max_read_mb: 2,
+      }}
+    />,
+  )
+  expect(story().join(' ')).toContain('One write changes at most 25 documents')
+  expect(story().join(' ')).toContain('at most 500 documents and 2 MB')
+})

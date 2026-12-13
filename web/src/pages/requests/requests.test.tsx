@@ -174,3 +174,26 @@ test('an example fills the query and its operation', async () => {
     expect.stringContaining('"$group"'),
   )
 })
+
+test('an approver sees what an agent has read', async () => {
+  open('/requests/r1', {
+    requests: [
+      {
+        ...accessRequest,
+        mode: 'query',
+        reading: {
+          documents: 120,
+          max_documents: 1000,
+          bytes: 1_572_864,
+          max_bytes: 5_242_880,
+          agent_documents_24h: 340,
+        },
+      },
+    ],
+  })
+  server.use(http.get('/api/requests/r1/queries', () => HttpResponse.json([])))
+  expect(
+    await screen.findByText('120 of 1000 documents, 1.5 MB of 5 MB'),
+  ).toBeDefined()
+  expect(screen.getByText('340 documents read, all requests')).toBeDefined()
+})

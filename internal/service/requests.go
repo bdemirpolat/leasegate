@@ -75,6 +75,8 @@ type Request struct {
 	// the result of their query is still there.
 	ResultUntil   *time.Time `json:"result_until,omitempty"`
 	ResultDeleted bool       `json:"result_deleted,omitempty"`
+	// Reading is set for one request of an agent in query mode.
+	Reading *ReadUsage `json:"reading,omitempty"`
 }
 
 func (v viewer) view(r model.Request) Request {
@@ -145,7 +147,8 @@ func (s *Service) GetRequest(ctx context.Context, actor model.User, id string) (
 	if out.ResultUntil != nil && !out.ResultUntil.After(s.now()) {
 		out.ResultUntil, out.ResultDeleted = nil, true
 	}
-	return out, nil
+	out.Reading, err = s.readUsage(ctx, req)
+	return out, err
 }
 
 // CreateRequest asks for access and tells the approvers of the first step.

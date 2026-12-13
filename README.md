@@ -5,15 +5,17 @@
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/bdemirpolat/leasegate/badge)](https://scorecard.dev/viewer/?uri=github.com/bdemirpolat/leasegate)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-**Temporary database access for MongoDB.** People request access, others
-approve the request, and leasegate creates a MongoDB user that is removed when
-the time is over.
+**Temporary database access for MongoDB, for people and AI agents.** They
+request access, others approve the request, and leasegate creates a MongoDB
+user that is removed when the time is over. An agent can also work without any
+password: it sends queries through leasegate, and every write waits for a
+person.
 
 leasegate is open source (MIT) and runs on your own servers.
 
 Website: <https://bdemirpolat.github.io/leasegate/>
 
-> **Status: early development (v0.2.0). Not ready for production.**
+> **Status: early development (v0.3.0). Not ready for production.**
 > The main flow works and is tested on MongoDB 8.0.
 > See [what is missing](#not-there-yet).
 
@@ -150,6 +152,13 @@ until an admin writes one. Each agent policy is one of two kinds:
   returns at most 100 documents and runs at most 10 seconds. **Every write waits
   until a person approves that exact query.** All queries are saved and shown on
   the request page.
+  - One write can change at most 100 documents (the policy can set 1 to
+    10,000). A bigger one is refused before anybody is asked.
+  - An approved `updateMany` or `deleteMany` changes only the documents that
+    matched when the agent asked. Documents that match later are not touched.
+  - All reads of one request share a limit: 1,000 documents and 5 MB (the
+    policy can change both). Then the agent must ask again. The approver sees
+    on the request what the agent read, also over the last 24 hours.
 - **Temporary user:** the agent gets a user and password, like a person.
   MongoDB limits collections, rights and time, but leasegate does not see the
   queries.
@@ -159,22 +168,27 @@ Removing the key ends its access at once.
 
 ### Agents that approve
 
-A team lead or DBA can let their own agent approve. This is off by default and
-needs two switches:
+A team lead or DBA can let their own agent approve **requests**. This is off by
+default and needs two switches:
 
 - an admin allows it on a policy step ("Let the approvers' agents approve"),
 - the approver allows it on their own agent key.
 
 A step asks for a 6-digit code **or** lets agents approve, never both. The
 usual rules stay: only an approver of that step, never their own request. The
-audit log shows that the agent did it.
+audit log shows that the agent did it. An agent can never approve a write,
+only a person can.
 
 **Know the risk:** an agent reads text written by the person who asks (the
-reason, the query). That text can try to trick it into approving. Use this only
-where a wrong approval is not a big problem, and give the key to an agent that
-does nothing else.
+reason). That text can try to trick it into approving. Use this only where a
+wrong approval is not a big problem, and give the key to an agent that does
+nothing else.
 
 Good to know:
+- There is no field hiding yet. The read and write limits do not apply to a
+  temporary user, because it connects to MongoDB directly.
+- The read limit counts one request. If you let agents approve requests, an
+  agent can get a new limit again without a person.
 - What the agent reads, it may send to its AI provider. Give agents only data
   that may leave your company, for example a view without private fields.
 - If a permanent database password is on the same computer, the agent can use

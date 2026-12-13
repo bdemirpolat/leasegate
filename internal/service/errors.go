@@ -33,6 +33,12 @@ var (
 		Code: "otel_test_failed", Message: "The collector did not accept the test data. The server log says why."}
 	errAgentStepCode = &Error{Status: http.StatusBadRequest,
 		Code: "agent_step_code", Message: "A step can ask for a 6-digit code or let agents approve, not both."}
+	errReadLimit = &Error{Status: http.StatusConflict,
+		Code: "read_limit_reached", Message: "This request has no reading left. Ask for access again."}
+	errWriteNeedsPerson = &Error{Status: http.StatusForbidden,
+		Code: "write_needs_person", Message: "Only a person can approve a write."}
+	errWriteLimit = &Error{Status: http.StatusConflict,
+		Code: "write_limit", Message: "This write changes more documents than the policy allows now. Reject it."}
 	errBadLogin = &Error{Status: http.StatusUnauthorized,
 		Code: "bad_login", Message: "The email, password or code is not right."}
 	errPasswordLoginOff = &Error{Status: http.StatusConflict,

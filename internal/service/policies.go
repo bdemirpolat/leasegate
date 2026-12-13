@@ -27,6 +27,11 @@ type SavePolicyInput struct {
 	Steps      []model.PolicyStep `json:"steps" validate:"required,min=1,max=10,dive"`
 	Agents     string             `json:"agents,omitempty" validate:"omitempty,oneof=credential query"` // "": for people
 	Queries    bool               `json:"queries,omitempty"`                                            // people: one approved query, no user
+	// Agents in query mode with write access. 0: the default, 100.
+	MaxWriteDocuments int `json:"max_write_documents,omitempty" validate:"min=0,max=10000"`
+	// Agents in query mode, per request. 0: the default, 1,000 and 5.
+	MaxReadDocuments int `json:"max_read_documents,omitempty" validate:"min=0,max=100000"`
+	MaxReadMB        int `json:"max_read_mb,omitempty" validate:"min=0,max=100"`
 }
 
 // Policy is a policy with its cluster, for lists and forms.
@@ -93,9 +98,18 @@ func (s *Service) policies(ctx context.Context, v viewer, keep func(model.Policy
 	list := []Policy{}
 	for _, p := range docs {
 		if keep(p) {
+			limit := 0
+			if agentWrites(p) {
+				limit = p.WriteLimit()
+			}
+			documents, mb := 0, 0
+			if p.Agents == model.AgentQuery {
+				documents, mb = p.ReadLimit()
+			}
 			list = append(list, Policy{ID: p.ID.Hex(), ClusterName: v.clusters[p.ClusterID].Name, SavePolicyInput: SavePolicyInput{
 				ClusterID: p.ClusterID, Name: p.Name, Requesters: p.Requesters, Resources: p.Resources,
-				Access: p.Access, MaxMinutes: p.MaxMinutes, Steps: p.Steps, Agents: p.Agents, Queries: p.Queries}})
+				Access: p.Access, MaxMinutes: p.MaxMinutes, Steps: p.Steps, Agents: p.Agents, Queries: p.Queries, MaxWriteDocuments: limit,
+				MaxReadDocuments: documents, MaxReadMB: mb}})
 		}
 	}
 	return list, nil
@@ -138,6 +152,12 @@ func (s *Service) SavePolicy(ctx context.Context, actor model.User, id string, i
 	}
 	doc := model.Policy{ClusterID: in.ClusterID, Name: in.Name, Requesters: in.Requesters, Resources: in.Resources,
 		Access: in.Access, MaxMinutes: in.MaxMinutes, Steps: in.Steps, Agents: in.Agents, Queries: in.Queries, ID: bson.NewObjectID()}
+	if doc.Agents == model.AgentQuery {
+		doc.MaxReadDocuments, doc.MaxReadMB = in.MaxReadDocuments, in.MaxReadMB
+	}
+	if agentWrites(doc) {
+		doc.MaxWriteDocuments = in.MaxWriteDocuments
+	}
 	if id != "" {
 		old, err := s.managedPolicy(ctx, v, id)
 		if err != nil {
@@ -219,7 +239,19 @@ func policyEvent(actor model.User, action string, p model.Policy) model.AuditEve
 	if p.Agents != "" {
 		event.Details += ", for agents (" + p.Agents + ")"
 	}
+	if p.Agents == model.AgentQuery {
+		documents, mb := p.ReadLimit()
+		event.Details += fmt.Sprintf(", reads at most %d documents and %d MB per request", documents, mb)
+	}
+	if agentWrites(p) {
+		event.Details += fmt.Sprintf(", at most %d documents per write", p.WriteLimit())
+	}
 	return event
+}
+
+// agentWrites is true when agents write through leasegate with this policy.
+func agentWrites(p model.Policy) bool {
+	return p.Agents == model.AgentQuery && p.Access == model.AccessWrite
 }
 
 // validResource refuses MongoDB's own databases and collections. Writing to

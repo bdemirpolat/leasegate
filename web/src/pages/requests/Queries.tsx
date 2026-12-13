@@ -118,6 +118,8 @@ function ApproveQueryDialog({
         on <strong>{r.cluster_name}</strong>.{' '}
         <strong>{plural(q.matched, 'document')}</strong> matched when the agent
         asked. It runs now, once.
+        {q.operation !== 'insertMany' &&
+          ' Only those documents can change, also if more match now.'}
       </p>
       <QueryText text={q.text} />
       {needsCode && (

@@ -17,6 +17,7 @@ import { FormButtons } from '../../components/Form'
 import { Loaded } from '../../components/Loaded'
 import { Page, Panel } from '../../components/Page'
 import { Countdown, TimeAgo } from '../../components/Time'
+import { plural } from '../../lib/plural'
 import { ApproveDialog } from './ApproveDialog'
 import { CredentialsDialog } from './CredentialsDialog'
 import { Queries } from './Queries'
@@ -79,6 +80,21 @@ function Content({ request: r }: { request: AccessRequest }) {
               <dt>Time left</dt>
               <dd>
                 <Countdown iso={r.expires_at} />
+              </dd>
+            </>
+          )}
+          {r.reading && (
+            <>
+              <dt>Read</dt>
+              <dd>
+                {r.reading.documents} of{' '}
+                {plural(r.reading.max_documents, 'document')},{' '}
+                {size(r.reading.bytes)} of {size(r.reading.max_bytes)}
+              </dd>
+              <dt>Agent, last 24 hours</dt>
+              <dd>
+                {plural(r.reading.agent_documents_24h, 'document')} read, all
+                requests
               </dd>
             </>
           )}
@@ -200,4 +216,10 @@ function Content({ request: r }: { request: AccessRequest }) {
       )}
     </>
   )
+}
+
+/** "12 KB" or "1.5 MB": a small read must not show as "0 MB". */
+function size(bytes: number): string {
+  const [unit, one] = bytes < 1 << 20 ? ['KB', 1 << 10] : ['MB', 1 << 20]
+  return `${Number((bytes / Number(one)).toFixed(1))} ${unit}`
 }

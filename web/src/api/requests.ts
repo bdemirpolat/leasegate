@@ -50,6 +50,14 @@ export type AccessRequest = {
   result_until?: string
   result_deleted?: boolean
   can_decide_queries?: boolean
+  /** One request of an agent in query mode: what it read. */
+  reading?: {
+    documents: number
+    max_documents: number
+    bytes: number
+    max_bytes: number
+    agent_documents_24h: number
+  }
 }
 
 export type Operation =

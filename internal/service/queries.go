@@ -7,9 +7,11 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"go.mongodb.org/mongo-driver/v2/bson"
+	"go.mongodb.org/mongo-driver/v2/mongo"
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
 
 	"github.com/bdemirpolat/leasegate/internal/model"
@@ -20,6 +22,7 @@ const (
 	maxQueryText  = 16 << 10
 	queryUserLife = time.Minute // longer than a query may run
 	queryPage     = 100
+	maxErrorText  = 1 << 10
 )
 
 // RunQueryInput are the arguments of the run_query tool.
@@ -81,12 +84,27 @@ func (s *Service) RunQuery(ctx context.Context, actor model.User, in RunQueryInp
 		return QueryResult{}, err
 	}
 	saved := model.Query{ID: bson.NewObjectID(), RequestID: req.ID, Time: s.now(), Operation: in.Operation,
-		Database: in.Database, Collection: in.Collection, Text: text, Status: model.QueryDone}
+		Database: in.Database, Collection: in.Collection, Text: text, Status: model.QueryDone,
+		AgentID: req.Requester.AgentID, Read: 1} // every query costs one
+	// A query of a person was approved as written, it has no read limit.
+	var reserved reading
+	if req.Query == nil {
+		if reserved, err = s.reserveReading(ctx, req, &query); err != nil {
+			return QueryResult{}, err
+		}
+	}
 	if write {
-		return s.proposeWrite(ctx, actor, req, query, saved)
+		out, err := s.proposeWrite(ctx, actor, req, query, saved)
+		return out, errors.Join(err, s.settleReading(ctx, req, reserved, 1, int64(len(out.Error))))
 	}
 	res, err := s.runFor(ctx, req, query, false)
-	if err := s.saveOutcome(ctx, actor, req, &saved, res, err, true); err != nil {
+	saved.Read = max(1, int64(len(res.Documents)))
+	outcomeErr := s.saveOutcome(ctx, actor, req, &saved, res, err, true)
+	size := int64(len(saved.Error))
+	for _, d := range res.Documents {
+		size += int64(len(d))
+	}
+	if err := errors.Join(outcomeErr, s.settleReading(ctx, req, reserved, saved.Read, size)); err != nil {
 		return QueryResult{}, err
 	}
 	out := QueryResult{Query: saved}
@@ -99,25 +117,34 @@ func (s *Service) RunQuery(ctx context.Context, actor model.User, in RunQueryInp
 // proposeWrite counts what a write would change and asks the approvers.
 func (s *Service) proposeWrite(ctx context.Context, actor model.User, req model.Request, query target.Query, saved model.Query) (QueryResult, error) {
 	saved.Status = model.QueryPending
+	limit, err := s.writeLimit(ctx, req)
+	if err != nil {
+		return QueryResult{}, err
+	}
+	var res target.Result
 	if query.Operation == target.OpInsertMany {
 		saved.Matched = int64(len(query.Documents))
 	} else {
-		count := target.Query{Operation: target.OpCount, Database: query.Database, Collection: query.Collection, Filter: query.Filter}
-		res, err := s.runFor(ctx, req, count, false)
-		var refused *target.QueryError
-		if errors.As(err, &refused) {
-			saved.Status = model.QueryFailed
-			if err := s.saveOutcome(ctx, actor, req, &saved, res, err, true); err != nil {
-				return QueryResult{}, err
-			}
-			return QueryResult{Query: saved}, nil
-		}
-		if err != nil {
+		ids := target.Query{Operation: target.OpIDs, Database: query.Database, Collection: query.Collection,
+			Filter: query.Filter, Limit: limit + 1} // one more shows that there are too many
+		res, err = s.runFor(ctx, req, ids, false)
+		saved.IDs, saved.Matched = res.IDs, res.Count
+	}
+	if err == nil && saved.Matched > int64(limit) {
+		err = &target.QueryError{Reason: fmt.Sprintf("not allowed: one write may change at most %d documents, use a narrower filter", limit)}
+	}
+	var refused *target.QueryError
+	if errors.As(err, &refused) {
+		saved.Status, saved.Matched, saved.IDs = model.QueryFailed, 0, nil
+		if err := s.saveOutcome(ctx, actor, req, &saved, target.Result{}, err, true); err != nil {
 			return QueryResult{}, err
 		}
-		saved.Matched = res.Count
+		return QueryResult{Query: saved}, nil
 	}
-	err := s.inTx(ctx, func(ctx context.Context) error {
+	if err != nil {
+		return QueryResult{}, err
+	}
+	err = s.inTx(ctx, func(ctx context.Context) error {
 		if _, err := s.db.Collection(model.QueryCollection).InsertOne(ctx, saved); err != nil {
 			return fmt.Errorf("save query: %w", err)
 		}
@@ -148,8 +175,120 @@ func (s *Service) ListQueries(ctx context.Context, actor model.User, requestID s
 	return list, err
 }
 
-// ApproveQuery runs one write of an agent, once.
+// reading is what one query holds of the read limit while it runs.
+type reading struct{ documents, bytes int64 }
+
+// reserveReading takes the most the query can return from what is left, before
+// it runs, so queries at the same moment cannot pass the limit. It narrows the
+// query to what it got.
+func (s *Service) reserveReading(ctx context.Context, req model.Request, query *target.Query) (reading, error) {
+	policy, err := findOne[model.Policy](ctx, s.db.Collection(model.PolicyCollection), req.PolicyID)
+	if err != nil {
+		return reading{}, err
+	}
+	documents, mb := policy.ReadLimit()
+	most, mostBytes := int64(documents), int64(mb)<<20
+	want := reading{documents: int64(query.Limit), bytes: 1 << 20}
+	if want.documents <= 0 || want.documents > target.MaxDocuments {
+		want.documents = target.MaxDocuments
+	}
+	if query.Operation != target.OpFind && query.Operation != target.OpAggregate {
+		want = reading{documents: 1}
+	}
+	// $not and $gte also match a request that has read nothing yet.
+	left := bson.D{{Key: "_id", Value: req.ID},
+		{Key: "read_documents", Value: bson.D{{Key: "$not", Value: bson.D{{Key: "$gte", Value: most}}}}},
+		{Key: "read_bytes", Value: bson.D{{Key: "$not", Value: bson.D{{Key: "$gte", Value: mostBytes}}}}}}
+	add := func(field string, n, limit int64) bson.E {
+		return bson.E{Key: field, Value: bson.D{{Key: "$min", Value: bson.A{limit,
+			bson.D{{Key: "$add", Value: bson.A{bson.D{{Key: "$ifNull", Value: bson.A{"$" + field, 0}}}, n}}}}}}}
+	}
+	var before model.Request
+	err = s.db.Collection(model.RequestCollection).FindOneAndUpdate(ctx, left, mongo.Pipeline{
+		{{Key: "$set", Value: bson.D{add("read_documents", want.documents, most), add("read_bytes", want.bytes, mostBytes)}}},
+	}).Decode(&before)
+	if errors.Is(err, mongo.ErrNoDocuments) {
+		return reading{}, errReadLimit
+	}
+	if err != nil {
+		return reading{}, fmt.Errorf("reserve reading of request %s: %w", req.ID.Hex(), err)
+	}
+	got := reading{documents: min(want.documents, most-before.ReadDocuments), bytes: min(want.bytes, mostBytes-before.ReadBytes)}
+	query.Limit, query.MaxBytes = int(got.documents), int(got.bytes)
+	return got, nil
+}
+
+// settleReading gives back what a query reserved and did not use.
+func (s *Service) settleReading(ctx context.Context, req model.Request, reserved reading, documents, size int64) error {
+	if reserved.documents == 0 {
+		return nil
+	}
+	_, err := s.db.Collection(model.RequestCollection).UpdateOne(context.WithoutCancel(ctx), bson.D{{Key: "_id", Value: req.ID}},
+		bson.D{{Key: "$inc", Value: bson.D{
+			{Key: "read_documents", Value: documents - reserved.documents},
+			{Key: "read_bytes", Value: size - reserved.bytes}}}})
+	if err != nil {
+		return fmt.Errorf("count reading of request %s: %w", req.ID.Hex(), err)
+	}
+	return nil
+}
+
+// ReadUsage is how much an agent read, for the approver and the agent.
+type ReadUsage struct {
+	Documents    int64 `json:"documents"`
+	MaxDocuments int64 `json:"max_documents"`
+	Bytes        int64 `json:"bytes"`
+	MaxBytes     int64 `json:"max_bytes"`
+	// AgentDocuments24h counts all requests of this agent.
+	AgentDocuments24h int64 `json:"agent_documents_24h"`
+}
+
+// readUsage is nil when the request has no read limit: it is not of an agent in
+// query mode, or its policy is gone.
+func (s *Service) readUsage(ctx context.Context, req model.Request) (*ReadUsage, error) {
+	if req.Mode != model.AgentQuery || req.Requester.AgentID.IsZero() {
+		return nil, nil
+	}
+	policy, err := findOne[model.Policy](ctx, s.db.Collection(model.PolicyCollection), req.PolicyID)
+	if errors.Is(err, errNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	documents, mb := policy.ReadLimit()
+	out := &ReadUsage{Documents: req.ReadDocuments, MaxDocuments: int64(documents), Bytes: req.ReadBytes, MaxBytes: int64(mb) << 20}
+	cur, err := s.db.Collection(model.QueryCollection).Aggregate(ctx, mongo.Pipeline{
+		{{Key: "$match", Value: bson.D{{Key: "agent_id", Value: req.Requester.AgentID},
+			{Key: "time", Value: bson.D{{Key: "$gt", Value: s.now().Add(-24 * time.Hour)}}}}}},
+		{{Key: "$group", Value: bson.D{{Key: "_id", Value: nil}, {Key: "read", Value: bson.D{{Key: "$sum", Value: "$read"}}}}}},
+	})
+	if err != nil {
+		return nil, fmt.Errorf("add up reading: %w", err)
+	}
+	var sum []struct {
+		Read int64 `bson:"read"`
+	}
+	if err := cur.All(ctx, &sum); err != nil {
+		return nil, fmt.Errorf("add up reading: %w", err)
+	}
+	if len(sum) > 0 {
+		out.AgentDocuments24h = sum[0].Read
+	}
+	return out, nil
+}
+
+// writeLimit is read from the policy each time, so a lower limit counts at once.
+func (s *Service) writeLimit(ctx context.Context, req model.Request) (int, error) {
+	policy, err := findOne[model.Policy](ctx, s.db.Collection(model.PolicyCollection), req.PolicyID)
+	return policy.WriteLimit(), err
+}
+
+// ApproveQuery runs one write of an agent, once. Only a person can.
 func (s *Service) ApproveQuery(ctx context.Context, actor model.User, requestID, queryID string, in CodeInput) error {
+	if actor.Agent != nil {
+		return errWriteNeedsPerson
+	}
 	req, saved, err := s.decidable(ctx, actor, requestID, queryID)
 	if err != nil {
 		return err
@@ -164,6 +303,17 @@ func (s *Service) ApproveQuery(ctx context.Context, actor model.User, requestID,
 	if !covered {
 		return errAccessNotOpen
 	}
+	limit, err := s.writeLimit(ctx, req)
+	if err != nil {
+		return err
+	}
+	if saved.Matched > int64(limit) {
+		return errWriteLimit
+	}
+	// A write saved by an older version has no ids to pin it to.
+	if saved.Operation != target.OpInsertMany && saved.Matched != int64(len(saved.IDs)) {
+		return errQueryChanged
+	}
 	if slices.ContainsFunc(req.Steps, func(p model.PolicyStep) bool { return p.RequireCode }) {
 		if err := s.checkCode(ctx, actor, in.Code); err != nil {
 			return err
@@ -173,8 +323,16 @@ func (s *Service) ApproveQuery(ctx context.Context, actor model.User, requestID,
 	if err != nil {
 		return err
 	}
+	if query.Operation != target.OpInsertMany {
+		// Only what the approver saw counted, never what matches since then.
+		pinned := bson.D{{Key: "_id", Value: bson.D{{Key: "$in", Value: append([]bson.RawValue{}, saved.IDs...)}}}}
+		if query.Filter != nil {
+			pinned = bson.D{{Key: "$and", Value: bson.A{query.Filter, pinned}}}
+		}
+		query.Filter = pinned
+	}
 	person := personOf(actor)
-	saved.DecidedBy, saved.Status = &person, model.QueryRunning
+	saved.DecidedBy, saved.Status, saved.IDs = &person, model.QueryRunning, nil
 	// Marked as started before it runs: two approvers, or a server that stops in
 	// between, can never run it twice.
 	err = s.inTx(ctx, func(ctx context.Context) error {
@@ -201,7 +359,7 @@ func (s *Service) RejectQuery(ctx context.Context, actor model.User, requestID, 
 		return err
 	}
 	person := personOf(actor)
-	saved.DecidedBy, saved.Status = &person, model.QueryRejected
+	saved.DecidedBy, saved.Status, saved.IDs = &person, model.QueryRejected, nil
 	return s.inTx(ctx, func(ctx context.Context) error {
 		if err := s.changeQuery(ctx, saved.ID, model.QueryPending, saved); err != nil {
 			return err
@@ -262,6 +420,9 @@ func (s *Service) saveOutcome(ctx context.Context, actor model.User, req model.R
 		q.Status, q.Error = model.QueryFailed, "leasegate could not run the query."
 		if errors.As(runErr, &refused) {
 			q.Error = refused.Reason
+			if len(q.Error) > maxErrorText {
+				q.Error = strings.ToValidUTF8(q.Error[:maxErrorText], "")
+			}
 		}
 	}
 	stored := *q

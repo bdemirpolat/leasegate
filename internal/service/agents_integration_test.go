@@ -4,7 +4,10 @@ package service
 
 import (
 	"encoding/json"
+	"errors"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -218,7 +221,7 @@ func TestAgentWritesNeedAPerson(t *testing.T) {
 		t.Fatal("the approver cannot decide")
 	}
 	c.want(c.ApproveQuery(ctx, c.dev, id, queryID, CodeInput{}), errNotApprover) // the owner
-	c.want(c.ApproveQuery(ctx, agent, id, queryID, CodeInput{}), errNotApprover)
+	c.want(c.ApproveQuery(ctx, agent, id, queryID, CodeInput{}), errWriteNeedsPerson)
 	c.want(c.ApproveQuery(ctx, c.lead, id, queryID, CodeInput{}), nil)
 	c.want(c.ApproveQuery(ctx, c.lead, id, queryID, CodeInput{}), errQueryChanged) // once
 	if count(bson.D{{Key: "used", Value: true}}) != 1 {
@@ -238,4 +241,181 @@ func TestAgentWritesNeedAPerson(t *testing.T) {
 	c.want(c.removeExpired(ctx, bson.D{}), nil)
 	c.wantStatus(id, model.StatusRevoked)
 	c.noQueryUsers()
+}
+
+func TestAgentWriteIsPinnedAndLimited(t *testing.T) {
+	c := newCompany(t)
+	ctx := t.Context()
+	agent := c.agentOf(c.dev, "helper")
+	c.agentPolicy(model.AgentQuery, model.AccessWrite)
+	c.policy.MaxWriteDocuments = 2
+	c.want(c.SavePolicy(ctx, c.admin, c.policyID, c.policy), nil)
+	id := c.open(agent, model.AccessWrite)
+	coupons := c.data.Collection("coupons")
+	add := func(n int) {
+		for range n {
+			_, err := coupons.InsertOne(ctx, bson.D{{Key: "name", Value: "old"}})
+			c.want(err, nil)
+		}
+	}
+	count := func() int64 {
+		n, err := coupons.CountDocuments(ctx, bson.D{{Key: "name", Value: "old"}})
+		c.want(err, nil)
+		return n
+	}
+	add(3)
+
+	// More than the limit: refused at once, nobody is asked.
+	for _, q := range []struct{ op, args string }{
+		{"deleteMany", `{"filter":{"name":"old"}}`},
+		{"updateMany", `{"filter":{"name":"old"},"update":{"$set":{"used":true}}}`},
+		{"insertMany", `{"documents":[{},{},{}]}`},
+	} {
+		res, err := c.query(agent, id, q.op, q.args)
+		c.want(err, nil)
+		if res.Status != model.QueryFailed || !strings.Contains(res.Error, "at most 2") {
+			t.Fatalf("%s = %+v, want refused", q.op, res.Query)
+		}
+	}
+
+	// Only the documents that matched when the agent asked are changed.
+	_, err := coupons.DeleteMany(ctx, bson.D{{Key: "name", Value: "old"}})
+	c.want(err, nil)
+	add(2)
+	res, err := c.query(agent, id, "deleteMany", `{"filter":{"name":"old"}}`)
+	c.want(err, nil)
+	if res.Matched != 2 {
+		t.Fatalf("matched = %d, want 2", res.Matched)
+	}
+	add(5)
+	c.want(c.ApproveQuery(ctx, c.lead, id, res.ID.Hex(), CodeInput{}), nil)
+	if n := count(); n != 5 {
+		t.Fatalf("left = %d, want 5", n)
+	}
+
+	// A lower limit also stops a write that already waits.
+	_, err = coupons.DeleteMany(ctx, bson.D{{Key: "name", Value: "old"}})
+	c.want(err, nil)
+	add(2)
+	res, err = c.query(agent, id, "deleteMany", `{"filter":{"name":"old"}}`)
+	c.want(err, nil)
+	c.policy.MaxWriteDocuments = 1
+	c.want(c.SavePolicy(ctx, c.admin, c.policyID, c.policy), nil)
+	c.want(c.ApproveQuery(ctx, c.lead, id, res.ID.Hex(), CodeInput{}), errWriteLimit)
+	if n := count(); n != 2 {
+		t.Fatalf("left = %d, want 2", n)
+	}
+}
+
+func TestAgentCannotApproveWrites(t *testing.T) {
+	c := newCompany(t)
+	ctx := t.Context()
+	agent := c.agentOf(c.dev, "helper")
+	c.agentPolicy(model.AgentQuery, model.AccessWrite)
+	c.policy.Steps = []model.PolicyStep{{Approvers: c.policy.Steps[0].Approvers, AllowAgents: true}}
+	c.want(c.SavePolicy(ctx, c.admin, c.policyID, c.policy), nil)
+	id := c.open(agent, model.AccessWrite)
+	res, err := c.query(agent, id, "insertMany", `{"documents":[{"name":"new"}]}`)
+	c.want(err, nil)
+
+	c.lead.LoggedInAt = c.clock
+	key, err := c.CreateAgent(ctx, c.lead, CreateAgentInput{Name: "approver", Approves: true})
+	c.want(err, nil)
+	approver, err := c.UserByAgentKey(ctx, key.Token)
+	c.want(err, nil)
+	c.want(c.ApproveQuery(ctx, approver, id, res.ID.Hex(), CodeInput{}), errWriteNeedsPerson)
+	c.want(c.RejectQuery(ctx, approver, id, res.ID.Hex()), nil) // refusing is fine
+}
+
+func TestAgentReadLimit(t *testing.T) {
+	c := newCompany(t)
+	ctx := t.Context()
+	agent := c.agentOf(c.dev, "helper")
+	c.agentPolicy(model.AgentQuery, model.AccessWrite)
+	c.policy.MaxReadDocuments = 5
+	c.want(c.SavePolicy(ctx, c.admin, c.policyID, c.policy), nil)
+	for range 9 {
+		_, err := c.data.Collection("coupons").InsertOne(ctx, bson.D{{Key: "name", Value: "more"}})
+		c.want(err, nil)
+	}
+	id := c.open(agent, model.AccessWrite)
+
+	// Every query costs at least one, also a failed one, a count and a write.
+	for _, q := range []struct{ op, args string }{
+		{"find", `{"filter":{"$nope":1}}`},
+		{"count", `{}`},
+		{"insertMany", `{"documents":[{}]}`},
+	} {
+		_, err := c.query(agent, id, q.op, q.args)
+		c.want(err, nil)
+	}
+	res, err := c.query(agent, id, "find", `{}`)
+	c.want(err, nil)
+	if len(res.Result.Documents) != 2 || !res.Result.Truncated {
+		t.Fatalf("find = %d documents, truncated %t, want the 2 that are left", len(res.Result.Documents), res.Result.Truncated)
+	}
+	for _, op := range []string{"find", "count", "deleteMany"} {
+		_, err = c.query(agent, id, op, `{"filter":{}}`)
+		c.want(err, errReadLimit)
+	}
+
+	req, err := c.GetRequest(ctx, c.lead, id)
+	c.want(err, nil)
+	if r := req.Reading; r == nil || r.Documents != 5 || r.MaxDocuments != 5 || r.Bytes == 0 || r.AgentDocuments24h != 5 {
+		t.Fatalf("reading = %+v", r)
+	}
+}
+
+func TestAgentReadLimitAtTheSameTimeAndInBytes(t *testing.T) {
+	c := newCompany(t)
+	ctx := t.Context()
+	agent := c.agentOf(c.dev, "helper")
+	c.agentPolicy(model.AgentQuery, model.AccessRead)
+	c.policy.MaxReadDocuments, c.policy.MaxReadMB = 150, 1
+	c.want(c.SavePolicy(ctx, c.admin, c.policyID, c.policy), nil)
+	for range 100 {
+		_, err := c.data.Collection("coupons").InsertOne(ctx, bson.D{{Key: "name", Value: "more"}})
+		c.want(err, nil)
+	}
+	id := c.open(agent, model.AccessRead)
+	_, err := c.query(agent, id, "count", `{}`) // opens the access
+	c.want(err, nil)
+
+	var got atomic.Int64
+	var wg sync.WaitGroup
+	for range 5 {
+		wg.Go(func() {
+			res, err := c.RunQuery(ctx, agent, RunQueryInput{RequestID: id, QueryArgs: QueryArgs{
+				Operation: "find", Database: c.data.Name(), Collection: "coupons"}})
+			if err == nil && res.Result != nil {
+				got.Add(int64(len(res.Result.Documents)))
+			}
+		})
+	}
+	wg.Wait()
+	if n := got.Load(); n == 0 || n > 149 {
+		t.Fatalf("5 finds at once returned %d documents, the limit leaves 149", n)
+	}
+
+	// One big document counts as one, so bytes have their own limit.
+	_, err = c.data.Collection("coupons").DeleteMany(ctx, bson.D{})
+	c.want(err, nil)
+	for range 3 {
+		_, err := c.data.Collection("coupons").InsertOne(ctx, bson.D{{Key: "name", Value: strings.Repeat("x", 100<<10)}})
+		c.want(err, nil)
+	}
+	id = c.open(agent, model.AccessRead)
+	const packed = `{"pipeline":[{"$group":{"_id":null,"all":{"$push":"$$ROOT"}}}]}`
+	bytes := 0
+	for range 20 {
+		res, err := c.query(agent, id, "aggregate", packed)
+		if errors.Is(err, errReadLimit) || (err == nil && res.Result != nil && res.Result.Truncated) {
+			break
+		}
+		c.want(err, nil)
+		bytes += len(res.Result.Documents[0])
+	}
+	if bytes == 0 || bytes > 1<<20 {
+		t.Fatalf("read %d bytes, the limit is 1 MB", bytes)
+	}
 }

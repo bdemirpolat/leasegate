@@ -52,6 +52,13 @@ export function PolicyForm({ policy, clusters, onClose }: Props) {
   const [resources, setResources] = useState(policy?.resources.join('\n') ?? '')
   const [access, setAccess] = useState<Access>(policy?.access ?? 'read')
   const [minutes, setMinutes] = useState(String(policy?.max_minutes ?? 60))
+  const [writeLimit, setWriteLimit] = useState(
+    String(policy?.max_write_documents ?? 100),
+  )
+  const [readLimit, setReadLimit] = useState(
+    String(policy?.max_read_documents ?? 1000),
+  )
+  const [readMB, setReadMB] = useState(String(policy?.max_read_mb ?? 5))
   const [steps, setSteps] = useState(policy?.steps ?? [emptyStep])
   const [chosenUse, setUse] = useState<PolicyUse>(
     policy ? policyUse(policy) : '',
@@ -64,6 +71,8 @@ export function PolicyForm({ policy, clusters, onClose }: Props) {
   const use = uses.includes(chosenUse) ? chosenUse : 'queries'
   const queries = use === 'queries'
   const agents = use === 'queries' ? '' : use
+  const agentQueries = use === 'query'
+  const agentWrites = agentQueries && access === 'write'
   const groupLabel = useGroupLabel()
   const options = groupOptions(
     groups.data,
@@ -86,6 +95,9 @@ export function PolicyForm({ policy, clusters, onClose }: Props) {
     steps,
     agents,
     queries,
+    max_write_documents: agentWrites ? Number(writeLimit) : undefined,
+    max_read_documents: agentQueries ? Number(readLimit) : undefined,
+    max_read_mb: agentQueries ? Number(readMB) : undefined,
   }
 
   return (
@@ -201,6 +213,54 @@ export function PolicyForm({ policy, clusters, onClose }: Props) {
                 </Field>
               )}
             </div>
+            {agentQueries && (
+              <div className={styles.columns}>
+                <Field label="Most documents read">
+                  {(control) => (
+                    <input
+                      {...control}
+                      type="number"
+                      value={readLimit}
+                      onChange={(e) => setReadLimit(e.target.value)}
+                      min={1}
+                      max={100000}
+                      required
+                    />
+                  )}
+                </Field>
+                <Field label="Most MB read">
+                  {(control) => (
+                    <input
+                      {...control}
+                      type="number"
+                      value={readMB}
+                      onChange={(e) => setReadMB(e.target.value)}
+                      min={1}
+                      max={100}
+                      required
+                    />
+                  )}
+                </Field>
+              </div>
+            )}
+            {agentWrites && (
+              <Field
+                label="Most documents in one write"
+                hint="A write that matches more is refused."
+              >
+                {(control) => (
+                  <input
+                    {...control}
+                    type="number"
+                    value={writeLimit}
+                    onChange={(e) => setWriteLimit(e.target.value)}
+                    min={1}
+                    max={10000}
+                    required
+                  />
+                )}
+              </Field>
+            )}
             {steps.map((step, i) => (
               <div key={i} className={styles.step}>
                 <Choices

@@ -83,6 +83,32 @@ type Policy struct {
 	Agents string `bson:"agents,omitempty"`
 	// Queries: people send one exact query to approve, and get no user.
 	Queries bool `bson:"queries,omitempty"`
+	// MaxWriteDocuments is how much one write of an agent in query mode may
+	// change. 0: the default, see WriteLimit.
+	MaxWriteDocuments int `bson:"max_write_documents,omitempty"`
+	// What an agent in query mode may read per request. 0: see ReadLimit.
+	MaxReadDocuments int `bson:"max_read_documents,omitempty"`
+	MaxReadMB        int `bson:"max_read_mb,omitempty"`
+}
+
+// ReadLimit is how much an agent may read through leasegate with one request.
+func (p Policy) ReadLimit() (documents, mb int) {
+	documents, mb = p.MaxReadDocuments, p.MaxReadMB
+	if documents == 0 {
+		documents = 1000
+	}
+	if mb == 0 {
+		mb = 5
+	}
+	return documents, mb
+}
+
+// WriteLimit is the most documents one write of an agent may change.
+func (p Policy) WriteLimit() int {
+	if p.MaxWriteDocuments == 0 {
+		return 100
+	}
+	return p.MaxWriteDocuments
 }
 
 // Mode is the Request.Mode of this policy.
@@ -156,10 +182,12 @@ type Request struct {
 	ExpiresAt      *time.Time     `bson:"expires_at,omitempty"` // of the temporary user
 	EndNote        string         `bson:"end_note,omitempty"`   // why it was rejected, cancelled or revoked
 	IdempotencyKey string         `bson:"idempotency_key,omitempty"`
-	Query          *ExactQuery    `bson:"query,omitempty"`        // of a person: what was approved
-	ResultUntil    *time.Time     `bson:"result_until,omitempty"` // of the kept result of Query
-	GrantID        *bson.ObjectID `bson:"grant_id,omitempty"`     // latest grant, serializes concurrent grant changes
-	LastQuery      *bson.ObjectID `bson:"last_query,omitempty"`   // changed by every query, so a revoke at the same moment wins
+	Query          *ExactQuery    `bson:"query,omitempty"`          // of a person: what was approved
+	ResultUntil    *time.Time     `bson:"result_until,omitempty"`   // of the kept result of Query
+	GrantID        *bson.ObjectID `bson:"grant_id,omitempty"`       // latest grant, serializes concurrent grant changes
+	LastQuery      *bson.ObjectID `bson:"last_query,omitempty"`     // changed by every query, so a revoke at the same moment wins
+	ReadDocuments  int64          `bson:"read_documents,omitempty"` // by the queries of an agent
+	ReadBytes      int64          `bson:"read_bytes,omitempty"`
 }
 
 // Approval is one approved step.
@@ -293,10 +321,16 @@ type Query struct {
 	Collection string        `bson:"collection" json:"collection"`
 	Text       string        `bson:"text" json:"text"` // the query as JSON
 	Status     string        `bson:"status" json:"status"`
-	Matched    int64         `bson:"matched" json:"matched"`     // of a write, before it ran
-	Documents  int64         `bson:"documents" json:"documents"` // returned or changed
-	Error      string        `bson:"error,omitempty" json:"error,omitempty"`
-	DecidedBy  *Person       `bson:"decided_by,omitempty" json:"decided_by,omitempty"`
+	Matched    int64         `bson:"matched" json:"matched"` // of a write, before it ran
+	// IDs are the documents a waiting updateMany or deleteMany may change.
+	// Deleted with the decision.
+	IDs []bson.RawValue `bson:"ids,omitempty" json:"-"`
+	// AgentID and Read add up what an agent read, over all its requests.
+	AgentID   bson.ObjectID `bson:"agent_id,omitempty" json:"-"`
+	Read      int64         `bson:"read,omitempty" json:"-"`
+	Documents int64         `bson:"documents" json:"documents"` // returned or changed
+	Error     string        `bson:"error,omitempty" json:"error,omitempty"`
+	DecidedBy *Person       `bson:"decided_by,omitempty" json:"decided_by,omitempty"`
 }
 
 // ResultCollection holds the results of approved queries, for a short time.
