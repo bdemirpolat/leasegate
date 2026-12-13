@@ -461,18 +461,17 @@ function render(t) {
 
 // Open with #t=40 to start paused at that second.
 const fixed = location.hash.match(/t=([\d.]+)/);
-const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
-// With reduced motion nothing moves by itself: show one still picture.
-let t = fixed ? Number(fixed[1]) : calm ? 11 : 0;
-let playing = !fixed && !calm;
+// It plays as soon as the page opens, a click or space pauses it.
+const SPEED = 1.2;
+let t = fixed ? Number(fixed[1]) : 0;
+let playing = !fixed;
 let last;
 function toggle() {
-  if (!playing && calm && t === 11) t = 0;
   playing = !playing;
 }
 function tick(now) {
   if (playing) {
-    t = (t + (now - (last ?? now)) / 1000) % END; // over and over
+    t = (t + (SPEED * (now - (last ?? now))) / 1000) % END; // over and over
     render(t);
   }
   last = now;
