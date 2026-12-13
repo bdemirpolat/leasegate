@@ -25,6 +25,9 @@ func (s *Service) ChangeSecretKey(ctx context.Context, to *secret.Box) error {
 					return err
 				}
 			}
+			if err := s.reseal(ctx, to, model.ClusterCollection, c.ID, "write_uri", c.WriteURI, secret.ClusterURI, writeID(c.ID)); err != nil {
+				return err
+			}
 		}
 		idps, err := s.findIDPs(ctx, bson.D{})
 		if err != nil {
@@ -54,6 +57,13 @@ func (s *Service) ChangeSecretKey(ctx context.Context, to *secret.Box) error {
 			return err
 		}
 		if err := s.reseal(ctx, to, model.SettingsCollection, model.EmailID, "password", email.Password, secret.SMTPPassword, model.EmailID); err != nil {
+			return err
+		}
+		monitoring, err := s.monitoring(ctx)
+		if err != nil {
+			return err
+		}
+		if err := s.reseal(ctx, to, model.SettingsCollection, model.MonitoringID, "otel.headers", monitoring.OTel.Headers, secret.OTelHeaders, model.MonitoringID); err != nil {
 			return err
 		}
 		return s.audit(ctx, model.AuditEvent{Actor: model.ActorSystem, Action: model.ActionSecretKeyChanged})

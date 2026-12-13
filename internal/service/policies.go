@@ -26,6 +26,7 @@ type SavePolicyInput struct {
 	MaxMinutes int                `json:"max_minutes" validate:"required,min=1,max=1440"`
 	Steps      []model.PolicyStep `json:"steps" validate:"required,min=1,max=10,dive"`
 	Agents     string             `json:"agents,omitempty" validate:"omitempty,oneof=credential query"` // "": for people
+	Queries    bool               `json:"queries,omitempty"`                                            // people: one approved query, no user
 }
 
 // Policy is a policy with its cluster, for lists and forms.
@@ -103,7 +104,7 @@ func (s *Service) policies(ctx context.Context, v viewer, keep func(model.Policy
 		if keep(p) {
 			list = append(list, Policy{ID: p.ID.Hex(), ClusterName: v.clusters[p.ClusterID].Name, SavePolicyInput: SavePolicyInput{
 				ClusterID: p.ClusterID, Name: p.Name, Requesters: p.Requesters, Resources: p.Resources,
-				Access: p.Access, MaxMinutes: p.MaxMinutes, Steps: p.Steps, Agents: p.Agents}})
+				Access: p.Access, MaxMinutes: p.MaxMinutes, Steps: p.Steps, Agents: p.Agents, Queries: p.Queries}})
 		}
 	}
 	return list, nil
@@ -127,6 +128,20 @@ func (s *Service) SavePolicy(ctx context.Context, actor model.User, id string, i
 	if slices.ContainsFunc(in.Resources, func(r string) bool { return !validResource(r) }) {
 		return errBadResource
 	}
+	if slices.ContainsFunc(in.Steps, func(p model.PolicyStep) bool { return p.RequireCode && p.AllowAgents }) {
+		return errAgentStepCode
+	}
+	if in.Queries && in.Agents != "" {
+		return errQueriesForPeople
+	}
+	if cluster.Kind == model.ClusterAtlas {
+		if !in.Queries && in.Agents != model.AgentQuery {
+			return errAtlasQueriesOnly
+		}
+		if in.Access == model.AccessWrite && cluster.WriteURI == nil {
+			return errNoWriteUser
+		}
+	}
 	groups := slices.Clone(in.Requesters)
 	for _, step := range in.Steps {
 		groups = append(groups, step.Approvers...)
@@ -135,7 +150,7 @@ func (s *Service) SavePolicy(ctx context.Context, actor model.User, id string, i
 		return err
 	}
 	doc := model.Policy{ClusterID: in.ClusterID, Name: in.Name, Requesters: in.Requesters, Resources: in.Resources,
-		Access: in.Access, MaxMinutes: in.MaxMinutes, Steps: in.Steps, Agents: in.Agents, ID: bson.NewObjectID()}
+		Access: in.Access, MaxMinutes: in.MaxMinutes, Steps: in.Steps, Agents: in.Agents, Queries: in.Queries, ID: bson.NewObjectID()}
 	if id != "" {
 		old, err := s.managedPolicy(ctx, v, id)
 		if err != nil {
@@ -202,6 +217,9 @@ func policyEvent(actor model.User, action string, p model.Policy) model.AuditEve
 	event := byUser(actor, action)
 	event.Target, event.ClusterID = p.ID.Hex(), p.ClusterID
 	event.Details = fmt.Sprintf("%s: %s on %s, %d steps", p.Name, p.Access, strings.Join(p.Resources, ", "), len(p.Steps))
+	if p.Queries {
+		event.Details += ", one approved query at a time"
+	}
 	if p.Agents != "" {
 		event.Details += ", for agents (" + p.Agents + ")"
 	}

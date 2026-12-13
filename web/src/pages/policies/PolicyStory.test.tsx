@@ -10,7 +10,7 @@ const empty: SavePolicyInput = {
   resources: [],
   access: 'read',
   max_minutes: 60,
-  steps: [{ approvers: [], require_code: false }],
+  steps: [{ approvers: [], require_code: false, allow_agents: false }],
 }
 
 const story = () =>
@@ -26,8 +26,16 @@ test('tells every approval step in order', () => {
         resources: ['shop.orders', 'logs.*'],
         access: 'write',
         steps: [
-          { approvers: ['acme/team-leads'], require_code: false },
-          { approvers: ['acme/dba', 'acme/hr'], require_code: true },
+          {
+            approvers: ['acme/team-leads'],
+            require_code: false,
+            allow_agents: false,
+          },
+          {
+            approvers: ['acme/dba', 'acme/hr'],
+            require_code: true,
+            allow_agents: false,
+          },
         ],
       }}
     />,

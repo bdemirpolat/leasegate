@@ -39,7 +39,9 @@ export function IdPForm({
 }: Props) {
   const [name, setName] = useState(idp?.name ?? '')
   const [id, setID] = useState(idp?.id ?? '')
-  const [kind, setKind] = useState<IdPKind>(idp?.kind ?? 'entra')
+  const [kind, setKind] = useState<IdPKind>(
+    idp && idp.kind !== 'password' ? idp.kind : 'entra',
+  )
   const [tenantID, setTenantID] = useState('')
   const [domain, setDomain] = useState('')
   const [issuer, setIssuer] = useState('')

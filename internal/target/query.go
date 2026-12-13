@@ -5,11 +5,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
+	"strings"
 	"time"
 
 	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.mongodb.org/mongo-driver/v2/mongo"
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
+
+	"github.com/bdemirpolat/leasegate/internal/model"
 )
 
 // Limits of one query.
@@ -68,6 +72,96 @@ func (c *Cluster) Run(ctx context.Context, username, password string, q Query) (
 	defer client.Disconnect(context.WithoutCancel(ctx)) //nolint:errcheck // only frees local resources
 	res, err := run(ctx, client.Database(q.Database).Collection(q.Collection), q)
 	return res, queryError(err)
+}
+
+// RunLimited runs a query with the stored user of a cluster where no temporary
+// user can be made (Atlas). MongoDB still allows only reading, or with write
+// only what the write user may. The limit to the approved collections is ours:
+// see check.
+func (c *Cluster) RunLimited(ctx context.Context, write bool, resources []string, q Query) (Result, error) {
+	if err := Check(resources, q); err != nil {
+		return Result{}, err
+	}
+	conn := c
+	if write {
+		conn = c.Writer
+	}
+	if conn == nil {
+		return Result{}, &QueryError{Reason: "this database has no user that can write"}
+	}
+	ctx, cancel := context.WithTimeout(ctx, maxQueryTime) // also sent as maxTimeMS
+	defer cancel()
+	res, err := run(ctx, conn.client.Database(q.Database).Collection(q.Collection), q)
+	return res, queryError(err)
+}
+
+// stages are the aggregation stages that read only their own collection. Any
+// other stage is refused, so a new one of MongoDB is refused too.
+var stages = []string{"$addFields", "$bucket", "$bucketAuto", "$count", "$densify", "$facet", "$fill", "$geoNear",
+	"$group", "$limit", "$match", "$project", "$redact", "$replaceRoot", "$replaceWith", "$sample", "$set",
+	"$setWindowFields", "$skip", "$sort", "$sortByCount", "$unset", "$unwind"}
+
+// Check keeps a query inside the approved collections. It is the limit of
+// RunLimited; a request can be refused with it before anybody approves.
+func Check(resources []string, q Query) error {
+	name := q.Database + "." + q.Collection
+	if strings.Contains(q.Database, ".") || !model.Covers(resources, name) {
+		return &QueryError{Reason: "not allowed: the access does not cover this collection"}
+	}
+	for _, part := range []any{q.Filter, q.Projection, q.Sort, q.Pipeline, q.Update, bson.A(q.Documents)} {
+		if hasScript(part) {
+			return &QueryError{Reason: "not allowed: JavaScript ($where, $function, $accumulator)"}
+		}
+	}
+	if q.Operation == OpAggregate {
+		return checkStages(q.Pipeline)
+	}
+	return nil
+}
+
+func checkStages(pipeline bson.A) error {
+	for _, item := range pipeline {
+		stage, ok := item.(bson.D)
+		if !ok || len(stage) != 1 || !slices.Contains(stages, stage[0].Key) {
+			name := ""
+			if ok && len(stage) > 0 {
+				name = " " + stage[0].Key
+			}
+			return &QueryError{Reason: "not allowed: the aggregation stage" + name + " can reach other collections or is unknown"}
+		}
+		if stage[0].Key != "$facet" {
+			continue
+		}
+		facets, ok := stage[0].Value.(bson.D)
+		if !ok {
+			return &QueryError{Reason: "not allowed: $facet needs pipelines"}
+		}
+		for _, f := range facets {
+			sub, ok := f.Value.(bson.A)
+			if !ok {
+				return &QueryError{Reason: "not allowed: $facet needs pipelines"}
+			}
+			if err := checkStages(sub); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// hasScript looks for server side JavaScript at any depth.
+func hasScript(v any) bool {
+	switch v := v.(type) {
+	case bson.D:
+		return slices.ContainsFunc(v, func(e bson.E) bool {
+			return e.Key == "$where" || e.Key == "$function" || e.Key == "$accumulator" || hasScript(e.Value)
+		})
+	case bson.A:
+		return slices.ContainsFunc(v, hasScript)
+	case bson.JavaScript, bson.CodeWithScope:
+		return true
+	}
+	return false
 }
 
 func run(ctx context.Context, col *mongo.Collection, q Query) (Result, error) {

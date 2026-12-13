@@ -34,7 +34,7 @@ func TestRouter(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			rec := httptest.NewRecorder()
-			NewRouter(nil, nil, config.Config{PublicURL: "https://example.com"}, slog.New(slog.DiscardHandler), tt.webApp).ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), tt.method, tt.path, nil))
+			NewRouter(nil, testTelemetry(t), nil, config.Config{PublicURL: "https://example.com"}, slog.New(slog.DiscardHandler), tt.webApp).ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), tt.method, tt.path, nil))
 			if rec.Code != tt.wantStatus {
 				t.Fatalf("status = %d, want %d", rec.Code, tt.wantStatus)
 			}

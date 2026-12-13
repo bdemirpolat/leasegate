@@ -49,14 +49,14 @@ func TestLoginRateLimitIgnoresFakeXForwardedFor(t *testing.T) {
 	cfg := testdb.Config(t)
 	box := testdb.Box(t, cfg)
 	log := slog.New(slog.DiscardHandler)
-	svc, err := service.New(t.Context(), cfg, box, log)
+	svc, err := service.New(t.Context(), cfg, box, log, nil)
 	if err != nil {
 		t.Fatalf("service.New() error = %v", err)
 	}
 	t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 	// Without LEASEGATE_TRUSTED_PROXIES, changing X-Forwarded-For changes nothing.
-	untrusted := NewRouter(svc, box, cfg, log, fstest.MapFS{})
+	untrusted := NewRouter(svc, svc.Telemetry(), box, cfg, log, fstest.MapFS{})
 	for i := range 60 {
 		rec := httptest.NewRecorder()
 		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "http://localhost:8080/api/auth/login/acme", nil)
@@ -78,7 +78,7 @@ func TestLoginRateLimitIgnoresFakeXForwardedFor(t *testing.T) {
 
 	// With a trusted proxy, the rightmost untrusted IP is used and a spoofed left IP is ignored.
 	cfg.TrustedProxies = []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8")}
-	trusted := NewRouter(svc, box, cfg, log, fstest.MapFS{})
+	trusted := NewRouter(svc, svc.Telemetry(), box, cfg, log, fstest.MapFS{})
 	for i := range 60 {
 		r := httptest.NewRecorder()
 		q := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "http://localhost:8080/api/auth/login/acme", nil)

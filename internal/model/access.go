@@ -1,6 +1,8 @@
 package model
 
 import (
+	"slices"
+	"strings"
 	"time"
 
 	"go.mongodb.org/mongo-driver/v2/bson"
@@ -34,6 +36,23 @@ type Cluster struct {
 	AllowedIDPs []string `bson:"allowed_idps"`
 	Managers    []string `bson:"managers"`         // group ids
 	NoTLS       bool     `bson:"no_tls,omitempty"` // an admin allowed a connection without TLS
+	// Kind is "" or ClusterAtlas. An Atlas cluster has no temporary users: URI
+	// is a user that can only read, WriteURI (optional) one that can write, and
+	// leasegate runs approved queries with them.
+	Kind     string `bson:"kind,omitempty"`
+	WriteURI []byte `bson:"write_uri,omitempty" json:"-"` // sealed
+}
+
+// ClusterAtlas is the Kind of MongoDB Atlas clusters.
+const ClusterAtlas = "atlas"
+
+// Covers reports whether one of the resources, "db.collection" or "db.*",
+// includes want, a "db.collection".
+func Covers(resources []string, want string) bool {
+	db, collection, _ := strings.Cut(want, ".")
+	return slices.ContainsFunc(resources, func(r string) bool {
+		return r == want || r == db+".*" && !strings.HasPrefix(collection, "system.")
+	})
 }
 
 // PolicyCollection holds the access policies.
@@ -57,18 +76,31 @@ type Policy struct {
 	Steps      []PolicyStep  `bson:"steps"`
 	// Agents says who uses the policy: "" people, else agents, and how.
 	Agents string `bson:"agents,omitempty"`
+	// Queries: people send one exact query to approve, and get no user.
+	Queries bool `bson:"queries,omitempty"`
+}
+
+// Mode is the Request.Mode of this policy.
+func (p Policy) Mode() string {
+	if p.Queries {
+		return AgentQuery
+	}
+	return p.Agents
 }
 
 // How agents use a policy.
 const (
 	AgentCredential = "credential" // the agent gets a temporary user
-	AgentQuery      = "query"      // the agent sends queries, leasegate runs them
+	AgentQuery      = "query"      // no user: leasegate runs the queries, also for people
 )
 
 // PolicyStep is one approval. Steps run in order.
 type PolicyStep struct {
 	Approvers   []string `bson:"approvers" json:"approvers" validate:"required,min=1,max=20,unique,dive,max=200"` // group ids
 	RequireCode bool     `bson:"require_code" json:"require_code"`
+	// AllowAgents lets agents of the approvers approve this step. Never a step
+	// with a code: the code shows that a person is there.
+	AllowAgents bool `bson:"allow_agents,omitempty" json:"allow_agents"`
 }
 
 // RequestCollection holds access requests.
@@ -83,6 +115,7 @@ const (
 	StatusRevoked   = "revoked"
 	StatusRejected  = "rejected"
 	StatusCancelled = "cancelled"
+	StatusDone      = "done" // the one approved query of a person ran
 )
 
 // Person is a user as they were when they did something.
@@ -118,6 +151,7 @@ type Request struct {
 	ExpiresAt      *time.Time     `bson:"expires_at,omitempty"` // of the temporary user
 	EndNote        string         `bson:"end_note,omitempty"`   // why it was rejected, cancelled or revoked
 	IdempotencyKey string         `bson:"idempotency_key,omitempty"`
+	Query          *ExactQuery    `bson:"query,omitempty"`      // of a person: what was approved
 	GrantID        *bson.ObjectID `bson:"grant_id,omitempty"`   // latest grant, serializes concurrent grant changes
 	LastQuery      *bson.ObjectID `bson:"last_query,omitempty"` // changed by every query, so a revoke at the same moment wins
 }
@@ -145,6 +179,8 @@ type Grant struct {
 	// FailedAt is when removing the user first failed. It makes the audit log
 	// say so once, not at every retry.
 	FailedAt *time.Time `bson:"failed_at,omitempty"`
+	// NoUser: the grant only ends a request at its time, nothing is on the cluster.
+	NoUser bool `bson:"no_user,omitempty"`
 }
 
 // AuthenticatorCollection holds the authenticator apps of users.
@@ -216,6 +252,9 @@ type Agent struct {
 	TokenHash []byte        `bson:"token_hash" json:"-"`
 	CreatedAt time.Time     `bson:"created_at" json:"created_at"`
 	ExpiresAt time.Time     `bson:"expires_at" json:"expires_at"`
+	// Approves lets the agent approve where the owner may and the policy step
+	// allows agents. The owner chooses it for each key.
+	Approves bool `bson:"approves,omitempty" json:"approves"`
 }
 
 // QueryCollection holds the queries that agents sent through leasegate.
@@ -230,7 +269,15 @@ const (
 	QueryRejected = "rejected"
 )
 
-// Query is one query of an agent. Results are never stored.
+// ExactQuery is the query of a request of a person. It runs once, as written.
+type ExactQuery struct {
+	Operation  string `bson:"operation" json:"operation"`
+	Database   string `bson:"database" json:"database"`
+	Collection string `bson:"collection" json:"collection"`
+	Text       string `bson:"text" json:"text"` // the query as JSON
+}
+
+// Query is one query that leasegate ran or was asked to run. Results are never stored.
 type Query struct {
 	ID         bson.ObjectID `bson:"_id" json:"id"`
 	RequestID  bson.ObjectID `bson:"request_id" json:"-"`

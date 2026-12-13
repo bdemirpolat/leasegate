@@ -20,6 +20,10 @@ var indexes = map[string][]mongo.IndexModel{
 	},
 	model.QueryCollection: {
 		{Keys: bson.D{{Key: "request_id", Value: 1}, {Key: "_id", Value: -1}}},
+		{Keys: bson.D{{Key: "status", Value: 1}, {Key: "_id", Value: -1}}},
+	},
+	model.PasswordCollection: {
+		{Keys: bson.D{{Key: "invite_hash", Value: 1}}, Options: options.Index().SetSparse(true)},
 	},
 	model.AuditEventCollection: {
 		{Keys: bson.D{{Key: "cluster_id", Value: 1}, {Key: "_id", Value: -1}}},

@@ -22,7 +22,7 @@ func TestSetupEndpoints(t *testing.T) {
 		wantStatus int
 		wantBody   string
 	}{
-		{"status", "GET", "/api/setup", "", 200, `{"completed":false,"idps":[],"redirect_base":"http://localhost:8080/api/auth/callback/"}`},
+		{"status", "GET", "/api/setup", "", 200, `{"completed":false,"idps":[],"password_login":false,"redirect_base":"http://localhost:8080/api/auth/callback/"}`},
 		{"right token", "POST", "/api/setup/verify", `{"token":"` + token + `"}`, 204, ""},
 		{"wrong token", "POST", "/api/setup/verify", `{"token":"nope"}`, 403, `"code":"invalid_setup_token"`},
 		{"no token", "POST", "/api/setup/verify", `{}`, 400, `"code":"invalid_request"`},

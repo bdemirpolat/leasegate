@@ -38,6 +38,7 @@ export type SystemSettings = {
 export const settingsKeys = {
   email: ['settings', 'email'] as const,
   system: ['settings', 'system'] as const,
+  monitoring: ['settings', 'monitoring'] as const,
 }
 
 export function useSystemSettings() {
@@ -71,4 +72,65 @@ export function useDeleteEmail() {
 
 export function useTestEmail() {
   return useChange(() => api.post('/api/settings/email/test'))
+}
+
+/** The monitoring port and OpenTelemetry. Secrets are never sent back. */
+export type MonitoringSettings = {
+  page_on: boolean
+  metrics_on: boolean
+  listen: string
+  has_password: boolean
+  otel: {
+    on: boolean
+    endpoint: string
+    has_headers: boolean
+    metrics: boolean
+    traces: boolean
+    sample_percent: number
+  }
+}
+
+/** Empty headers keep the stored ones. */
+export type SaveOTelInput = {
+  on: boolean
+  endpoint: string
+  headers: string
+  remove_headers: boolean
+  metrics: boolean
+  traces: boolean
+  sample_percent: number
+}
+
+/** Shown once. Empty: the old password still works. */
+export type MonitorPassword = { password: string }
+
+export function useMonitoringSettings() {
+  return useQuery({
+    queryKey: settingsKeys.monitoring,
+    queryFn: () => api.get<MonitoringSettings>('/api/settings/monitoring'),
+  })
+}
+
+export function useSaveMonitoring() {
+  return useChange((input: { page_on: boolean; metrics_on: boolean }) =>
+    api.put<MonitorPassword>('/api/settings/monitoring', input),
+  )
+}
+
+export function useNewMonitorPassword() {
+  return useChange(() =>
+    api.post<MonitorPassword>('/api/settings/monitoring/password'),
+  )
+}
+
+export function useSaveOTel() {
+  return useChange((input: SaveOTelInput) =>
+    api.put('/api/settings/otel', input),
+  )
+}
+
+export function useTestOTel() {
+  return useChange((input: SaveOTelInput) =>
+    api.post('/api/settings/otel/test', input),
+  )
 }

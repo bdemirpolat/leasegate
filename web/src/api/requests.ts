@@ -11,13 +11,14 @@ export type RequestStatus =
   | 'revoked'
   | 'rejected'
   | 'cancelled'
+  | 'done'
 
 export type Person = {
   id: string
   idp_id: string
   email: string
   name: string
-  /** The name of the agent, when an agent of this person asked. */
+  /** The name of the agent, when an agent of this person did it. */
   agent?: string
 }
 
@@ -29,6 +30,8 @@ export type AccessRequest = {
   resources: string[]
   access: Access
   mode?: AgentMode
+  /** The one query a person asked to run. */
+  query?: ExactQuery
   minutes: number
   reason: string
   status: RequestStatus
@@ -42,15 +45,37 @@ export type AccessRequest = {
   can_take: boolean
   can_new_password: boolean
   can_revoke: boolean
+  can_run: boolean
   can_decide_queries?: boolean
+}
+
+export type Operation =
+  'find' | 'count' | 'aggregate' | 'insertMany' | 'updateMany' | 'deleteMany'
+
+export type ExactQuery = {
+  operation: Operation
+  database: string
+  collection: string
+  /** The arguments as JSON, for example {"filter":{}}. */
+  text: string
+}
+
+/** The arguments of a query, sent with its operation and collection. */
+export type QueryArgs = {
+  operation: Operation
+  database: string
+  collection: string
+  [argument: string]: unknown
 }
 
 export type CreateRequestInput = {
   policy_id: string
-  resources: string[]
-  access: Access
-  minutes: number
   reason: string
+  /** Of a policy for one query. Else the three fields below. */
+  query?: QueryArgs
+  resources?: string[]
+  access?: Access
+  minutes?: number
 }
 
 /** The temporary user. The server sends it once and does not store the password. */
@@ -127,15 +152,22 @@ export function useNewPassword(id: string) {
   return useChange(() => api.post<Credentials>(`/api/requests/${id}/password`))
 }
 
+/** The result comes once: the server does not save it. */
+export type RunResult = Query & {
+  result?: { documents?: unknown[]; count: number; truncated?: boolean }
+}
+
+export function useRunRequest(id: string) {
+  return useChange(() => api.post<RunResult>(`/api/requests/${id}/run`))
+}
+
 export function useRevokeAccess(id: string) {
   return useChange(() => api.post(`/api/requests/${id}/revoke`))
 }
 
-/** Who asked: a person, or their agent. */
-export function requesterName({ requester }: AccessRequest) {
-  return requester.agent
-    ? `Agent ${requester.agent} of ${requester.email}`
-    : requester.email
+/** A person, or their agent. */
+export function personName({ agent, email }: Person) {
+  return agent ? `Agent ${agent} of ${email}` : email
 }
 
 /** A query of an agent. A write waits as "pending" until a person decides. */

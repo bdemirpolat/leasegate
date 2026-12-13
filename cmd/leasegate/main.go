@@ -11,27 +11,46 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"runtime/debug"
 	"strings"
 	"syscall"
 	"time"
+
+	"go.opentelemetry.io/otel"
 
 	"github.com/bdemirpolat/leasegate/internal/api"
 	"github.com/bdemirpolat/leasegate/internal/config"
 	"github.com/bdemirpolat/leasegate/internal/secret"
 	"github.com/bdemirpolat/leasegate/internal/service"
+	"github.com/bdemirpolat/leasegate/internal/telemetry"
 	"github.com/bdemirpolat/leasegate/web"
 )
 
 func main() {
 	level := new(service.LogLevel) // info until the config or an admin says debug
+	version := "unknown"
+	if info, ok := debug.ReadBuildInfo(); ok {
+		version = info.Main.Version
+	}
+	tel, telErr := telemetry.New(version)
 	log := slog.New(api.NewLogHandler(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: level})))
-	if err := run(log, level); err != nil {
+	if telErr != nil {
+		log.Error("server stopped", "error", telErr)
+		os.Exit(1)
+	}
+	log = slog.New(tel.LogHandler(log.Handler()))
+	tel.UseLogger(log)
+	// The SDK's own problems are JSON lines too.
+	otel.SetErrorHandler(otel.ErrorHandlerFunc(func(err error) { log.Debug("OpenTelemetry problem", "error", err) }))
+	err := run(log, level, tel)
+	tel.Shutdown(context.Background())
+	if err != nil {
 		log.Error("server stopped", "error", err)
 		os.Exit(1)
 	}
 }
 
-func run(log *slog.Logger, level *service.LogLevel) error {
+func run(log *slog.Logger, level *service.LogLevel, tel *telemetry.Telemetry) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
@@ -50,7 +69,7 @@ func run(log *slog.Logger, level *service.LogLevel) error {
 	if err != nil {
 		return fmt.Errorf("secret key: %w", err)
 	}
-	svc, err := service.New(ctx, cfg, box, log)
+	svc, err := service.New(ctx, cfg, box, log, tel)
 	if err != nil {
 		return err
 	}
@@ -120,6 +139,9 @@ func changeKey(ctx context.Context, svc *service.Service, log *slog.Logger) erro
 }
 
 func serve(ctx context.Context, cfg config.Config, box *secret.Box, svc *service.Service, log *slog.Logger) error {
+	if err := svc.PreparePasswordLogin(ctx, cfg.PasswordLogin, cfg.AdminEmail, cfg.AdminPassword); err != nil {
+		return err
+	}
 	token, err := svc.PrepareSetup(ctx)
 	if err != nil {
 		return err
@@ -136,7 +158,7 @@ func serve(ctx context.Context, cfg config.Config, box *secret.Box, svc *service
 		return err
 	}
 	srv := &http.Server{
-		Handler:           api.NewRouter(svc, box, cfg, log, webApp),
+		Handler:           api.NewRouter(svc, svc.Telemetry(), box, cfg, log, webApp),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       time.Minute,
 		WriteTimeout:      5 * time.Minute, // query runs can be slow
@@ -148,9 +170,20 @@ func serve(ctx context.Context, cfg config.Config, box *secret.Box, svc *service
 	if err != nil {
 		return err
 	}
-	log.Info("listening", "addr", ln.Addr().String())
-	errc := make(chan error, 1)
+	// The monitoring port answers 404 until an admin turns it on. It has its own
+	// listener, so it works when the login or the database is broken.
+	monitorLn, err := (&net.ListenConfig{}).Listen(ctx, "tcp", cfg.MonitorListen)
+	if err != nil {
+		return err
+	}
+	monitor := &http.Server{Handler: api.NewMonitorHandler(svc), ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout: time.Minute, WriteTimeout: time.Minute, IdleTimeout: 2 * time.Minute, ErrorLog: srv.ErrorLog}
+	defer func() { _ = monitor.Close() }() // nothing there is worth waiting for
+
+	log.Info("listening", "addr", ln.Addr().String(), "monitoring", monitorLn.Addr().String())
+	errc := make(chan error, 2)
 	go func() { errc <- srv.Serve(ln) }()
+	go func() { errc <- monitor.Serve(monitorLn) }()
 
 	select {
 	case err := <-errc:

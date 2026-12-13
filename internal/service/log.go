@@ -26,6 +26,11 @@ func (s *Service) logEvent(ctx context.Context, e model.AuditEvent) {
 // logCall writes the debug line of a call to another system. The error itself
 // is logged by whoever handles it.
 func (s *Service) logCall(ctx context.Context, to string, start time.Time, err error, args ...any) {
+	id := "" // the database or IdP, the only value that goes into metrics
+	if len(args) == 2 {
+		id, _ = args[1].(string)
+	}
+	s.tel.Call(ctx, to, id, start, err)
 	s.log.DebugContext(ctx, "outgoing call", append([]any{"to", to, "duration_ms", time.Since(start).Milliseconds(), "ok", err == nil}, args...)...)
 }
 

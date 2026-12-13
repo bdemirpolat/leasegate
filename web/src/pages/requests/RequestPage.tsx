@@ -2,11 +2,12 @@ import { useState } from 'react'
 import { useParams } from 'react-router'
 import { accessLabels } from '../../api/policies'
 import {
-  requesterName,
+  personName,
   useCancelRequest,
   useNewPassword,
   useRequest,
   useRevokeAccess,
+  useRunRequest,
   useTakeAccess,
   type AccessRequest,
 } from '../../api/requests'
@@ -20,6 +21,7 @@ import { Countdown, TimeAgo } from '../../components/Time'
 import { ApproveDialog } from './ApproveDialog'
 import { CredentialsDialog } from './CredentialsDialog'
 import { Queries } from './Queries'
+import { QueryText } from './QueryText'
 import { RejectDialog } from './RejectDialog'
 import styles from './RequestPage.module.css'
 import { StatusBadge } from './StatusBadge'
@@ -42,13 +44,14 @@ export function RequestPage() {
 
 function Content({ request: r }: { request: AccessRequest }) {
   const [open, setOpen] = useState<
-    'approve' | 'reject' | 'cancel' | 'password' | 'revoke'
+    'approve' | 'reject' | 'cancel' | 'password' | 'revoke' | 'run'
   >()
   const close = () => setOpen(undefined)
   const take = useTakeAccess(r.id)
   const rotate = useNewPassword(r.id)
   const cancel = useCancelRequest(r.id)
   const revoke = useRevokeAccess(r.id)
+  const run = useRunRequest(r.id)
   const credentials = take.data ?? rotate.data
   const what = `${r.resources.join(', ')} on ${r.cluster_name}`
 
@@ -58,14 +61,15 @@ function Content({ request: r }: { request: AccessRequest }) {
         <dl className={styles.details}>
           <dt>Requested by</dt>
           <dd>
-            {requesterName(r)} ({r.requester.idp_id}),{' '}
+            {personName(r.requester)} ({r.requester.idp_id}),{' '}
             <TimeAgo iso={r.created_at} />
           </dd>
           <dt>Collections</dt>
           <dd>{r.resources.join(', ')}</dd>
           <dt>Access</dt>
           <dd>
-            {accessLabels[r.access]}, for {r.minutes} min
+            {accessLabels[r.access]}
+            {r.query ? `, one ${r.query.operation}` : `, for ${r.minutes} min`}
           </dd>
           <dt>Policy</dt>
           <dd>{r.policy_name}</dd>
@@ -92,9 +96,18 @@ function Content({ request: r }: { request: AccessRequest }) {
             start then, and the password is shown once.
           </p>
         )}
+        {r.query && <QueryText text={r.query.text} />}
+        {r.can_run && (
+          <p>
+            Approved. Run the query within 24 hours. It runs once, and the
+            result is shown only then.
+          </p>
+        )}
         {take.error && <Alert>{take.error.message}</Alert>}
+        {run.error && <Alert>{run.error.message}</Alert>}
         {(r.can_approve ||
           r.can_take ||
+          r.can_run ||
           r.can_new_password ||
           r.can_cancel ||
           r.can_revoke) && (
@@ -110,6 +123,17 @@ function Content({ request: r }: { request: AccessRequest }) {
             {r.can_take && (
               <Button onClick={() => take.mutate()} disabled={take.isPending}>
                 {take.isPending ? 'Creating the user…' : 'Take access'}
+              </Button>
+            )}
+            {r.can_run && (
+              <Button
+                // A write is shown once more before it changes data.
+                onClick={() =>
+                  r.access === 'write' ? setOpen('run') : run.mutate()
+                }
+                disabled={run.isPending}
+              >
+                {run.isPending ? 'Running…' : 'Run query'}
               </Button>
             )}
             {r.can_new_password && (
@@ -130,7 +154,28 @@ function Content({ request: r }: { request: AccessRequest }) {
           </FormButtons>
         )}
       </Panel>
-      {r.mode === 'query' && <Queries request={r} />}
+      {run.data?.result && (
+        <Panel>
+          <h2>Result</h2>
+          <p>
+            It is not saved: copy what you need before you leave this page.
+            {run.data.result.truncated && ' There are more documents.'}
+          </p>
+          {run.data.result.documents ? (
+            <pre className={styles.result}>
+              {JSON.stringify(run.data.result.documents, null, 2)}
+            </pre>
+          ) : (
+            <p>
+              <strong>{run.data.result.count}</strong> documents{' '}
+              {r.access === 'write' ? 'changed' : 'matched'}.
+            </p>
+          )}
+        </Panel>
+      )}
+      {r.mode === 'query' && (!r.query || r.status === 'done') && (
+        <Queries request={r} />
+      )}
       <Panel>
         <h2>Approval</h2>
         <Steps request={r} />
@@ -165,6 +210,21 @@ function Content({ request: r }: { request: AccessRequest }) {
           </p>
         </ConfirmDialog>
       )}
+      {open === 'run' && r.query && (
+        <ConfirmDialog
+          title="Run this write?"
+          confirmLabel="Run"
+          change={run}
+          input={undefined}
+          onClose={close}
+        >
+          <p>
+            <strong>{r.query.operation}</strong> on <strong>{what}</strong>. It
+            changes data and runs once.
+          </p>
+          <QueryText text={r.query.text} />
+        </ConfirmDialog>
+      )}
       {open === 'revoke' && (
         <ConfirmDialog
           title="End this access?"
@@ -174,8 +234,8 @@ function Content({ request: r }: { request: AccessRequest }) {
           onClose={close}
         >
           <p>
-            The temporary user of {requesterName(r)} for {what} is removed now.
-            Open connections and running queries stop.
+            The temporary user of {personName(r.requester)} for {what} is
+            removed now. Open connections and running queries stop.
           </p>
         </ConfirmDialog>
       )}

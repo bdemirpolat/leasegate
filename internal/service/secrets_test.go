@@ -20,6 +20,7 @@ func TestSecretsAreOpenedInOnePlace(t *testing.T) {
 		"service/clusters.go withCluster", // the only one for cluster credentials
 		"service/email.go mailServer",
 		"service/idps.go idpConfig",
+		"service/monitoring.go collector",
 	}
 	var got []string
 	err := filepath.WalkDir("..", func(path string, entry os.DirEntry, err error) error {

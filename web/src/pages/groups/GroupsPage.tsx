@@ -19,9 +19,15 @@ export function GroupsPage() {
   const emails = new Map(users.data?.map((u) => [u.id, u.email]))
   const members = (g: Group) =>
     g.members.map((m) => emails.get(m) ?? m).join(', ') || <Muted>Nobody</Muted>
-  const providers = idps.data?.map((p) => p.name).join(', ')
-  const withoutGroups =
-    idps.data?.filter((p) => p.kind !== 'oidc' && !p.syncs) ?? []
+  // Password accounts have no groups of their own, only local ones.
+  const external =
+    idps.data?.flatMap((p) =>
+      p.kind === 'password' ? [] : [{ ...p, kind: p.kind }],
+    ) ?? []
+  const providers = external.map((p) => p.name).join(', ')
+  const withoutGroups = external.filter(
+    (p) => (p.kind === 'entra' || p.kind === 'google') && !p.syncs,
+  )
   return (
     <Page
       title="Groups"
@@ -38,49 +44,59 @@ export function GroupsPage() {
           const provided = list.filter((g) => g.idp_id !== LOCAL)
           return (
             <>
-              <h2>From your identity provider</h2>
-              <InfoBox>
-                <p>
-                  These groups live in <strong>{providers}</strong>. Add and
-                  remove members there, not here. Groups of Microsoft Entra ID
-                  and Google Workspace are read every 15 minutes. With another
-                  provider, leasegate reads the groups of a person each time
-                  they log in, so a group appears after its first member has
-                  logged in.
-                </p>
-                {withoutGroups.map((p) => (
-                  <p key={p.id}>
-                    Groups of <strong>{p.name}</strong> ({idpKindLabels[p.kind]}
-                    ) are not read: add a service account key on the Identity
-                    providers page, or use local groups.
-                  </p>
-                ))}
-              </InfoBox>
-              {provided.length === 0 ? (
-                <Muted>No groups yet.</Muted>
-              ) : (
-                <Table columns={['Group', 'Identity provider', 'Members']}>
-                  {provided.map((g) => (
-                    <tr key={g.id}>
-                      <td>
-                        <strong>{g.name}</strong>
-                        <Muted>{g.id}</Muted>
-                      </td>
-                      <td>
-                        {idps.data?.find((p) => p.id === g.idp_id)?.name ??
-                          g.idp_id}
-                      </td>
-                      <td>{members(g)}</td>
-                    </tr>
-                  ))}
-                </Table>
+              {external.length > 0 && (
+                <>
+                  <h2>From your identity provider</h2>
+                  <InfoBox>
+                    <p>
+                      These groups live in <strong>{providers}</strong>. Add and
+                      remove members there, not here. Groups of Microsoft Entra
+                      ID and Google Workspace are read every 15 minutes. With
+                      another provider, leasegate reads the groups of a person
+                      each time they log in, so a group appears after its first
+                      member has logged in.
+                    </p>
+                    {withoutGroups.map((p) => (
+                      <p key={p.id}>
+                        Groups of <strong>{p.name}</strong> (
+                        {idpKindLabels[p.kind]}) are not read: add a service
+                        account key on the Identity providers page, or use local
+                        groups.
+                      </p>
+                    ))}
+                  </InfoBox>
+                  {provided.length === 0 ? (
+                    <Muted>No groups yet.</Muted>
+                  ) : (
+                    <Table columns={['Group', 'Identity provider', 'Members']}>
+                      {provided.map((g) => (
+                        <tr key={g.id}>
+                          <td>
+                            <strong>{g.name}</strong>
+                            <Muted>{g.id}</Muted>
+                          </td>
+                          <td>
+                            {idps.data?.find((p) => p.id === g.idp_id)?.name ??
+                              g.idp_id}
+                          </td>
+                          <td>{members(g)}</td>
+                        </tr>
+                      ))}
+                    </Table>
+                  )}
+                </>
               )}
               <h2>Local groups</h2>
               <InfoBox>
-                You make these here, and they exist only in leasegate. You will
-                not find them in <strong>{providers}</strong>. Use one when your
-                identity provider has no group that fits. Its members are people
-                who log in with any of your identity providers.
+                You make these here, and they exist only in leasegate.
+                {external.length > 0 && (
+                  <>
+                    {' '}
+                    You will not find them in <strong>{providers}</strong>. Use
+                    one when your identity provider has no group that fits.
+                  </>
+                )}{' '}
+                Its members can be anyone who logs in here.
               </InfoBox>
               {local.length === 0 ? (
                 <Muted>No local groups yet.</Muted>

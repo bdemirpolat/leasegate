@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -15,6 +16,7 @@ import (
 	"go.mongodb.org/mongo-driver/v2/mongo"
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
 
+	"github.com/bdemirpolat/leasegate/internal/model"
 	"github.com/bdemirpolat/leasegate/internal/testidp"
 )
 
@@ -104,7 +106,7 @@ func TestAgentOverHTTP(t *testing.T) {
 	if got := rpc("initialize", `{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"t","version":"1"}}`); !strings.Contains(got, `"protocolVersion":"2025-06-18"`) {
 		t.Fatalf("initialize = %s", got)
 	}
-	if got := rpc("tools/list", `{}`); strings.Count(got, `"inputSchema"`) != len(mcpTools) {
+	if got := rpc("tools/list", `{}`); strings.Count(got, `"inputSchema"`) != len(toolsFor(model.User{Agent: &model.Agent{}})) || strings.Contains(got, "approve_request") {
 		t.Fatalf("tools/list = %s", got)
 	}
 	var access []struct{ ID string }
@@ -132,6 +134,33 @@ func TestAgentOverHTTP(t *testing.T) {
 	}
 	tool("end_access", `{"request_id":"`+req.ID+`"}`, false)
 	tool("run_query", query, true)
+
+	// The approver's own agent approves, where the step allows agents.
+	admin.want(http.MethodPost, "/api/policies", `{"cluster_id":"prod","name":"agents approve","requesters":["local/devs"],"resources":["`+data+
+		`.coupons"],"access":"read","max_minutes":10,"steps":[{"approvers":["local/leads"],"require_code":false,"allow_agents":true}],"agents":"query"}`, 204, "")
+	var approverKey struct{ Token string }
+	status, _, body = lead.do(http.MethodPost, "/api/me/agents", `{"name":"reviewer","approves":true}`)
+	if err := json.Unmarshal([]byte(body), &approverKey); err != nil || status != 200 {
+		t.Fatalf("approver key = %d %s", status, body)
+	}
+	var policies []struct{ ID, Name string }
+	if err := json.Unmarshal([]byte(tool("list_access", `{}`, false)), &policies); err != nil {
+		t.Fatal(err)
+	}
+	policy := policies[slices.IndexFunc(policies, func(p struct{ ID, Name string }) bool { return p.Name == "agents approve" })]
+	if err := json.Unmarshal([]byte(tool("request_access", `{"policy_id":"`+policy.ID+`","resources":["`+data+
+		`.coupons"],"access":"read","minutes":5,"reason":"again"}`, false)), &req); err != nil {
+		t.Fatal(err)
+	}
+	key.Token = approverKey.Token // from here on, rpc is the approver's agent
+	if got := rpc("tools/list", `{}`); !strings.Contains(got, "approve_request") {
+		t.Fatalf("tools/list of an approving key = %s", got)
+	}
+	if got := tool("list_approvals", `{}`, false); !strings.Contains(got, req.ID) {
+		t.Fatalf("list_approvals = %s", got)
+	}
+	tool("approve_request", `{"request_id":"`+req.ID+`"}`, false)
+	admin.want(http.MethodGet, "/api/requests/"+req.ID, "", 200, `"agent":"reviewer"`)
 }
 
 // field reads one string field of a JSON answer.

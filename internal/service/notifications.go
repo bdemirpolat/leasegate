@@ -72,6 +72,9 @@ func (s *Service) notifyApprovers(ctx context.Context, req model.Request) error 
 		}
 	}
 	text := fmt.Sprintf("%s asks for %s access to %s for %d minutes.", requesterName(req), req.Access, strings.Join(req.Resources, ", "), req.Minutes)
+	if q := req.Query; q != nil {
+		text = fmt.Sprintf("%s asks to run one %s on %s.%s.", requesterName(req), q.Operation, q.Database, q.Collection)
+	}
 	return s.notify(ctx, req.ID, text, ids...)
 }
 
@@ -81,4 +84,12 @@ func requesterName(r model.Request) string {
 		return "The agent " + r.Requester.Agent + " of " + r.Requester.Email
 	}
 	return r.Requester.Email
+}
+
+// tellOwner tells a person what their agent decided for them. Call it inside inTx.
+func (s *Service) tellOwner(ctx context.Context, actor model.User, req model.Request, did string) error {
+	if actor.Agent == nil {
+		return nil
+	}
+	return s.notify(ctx, req.ID, fmt.Sprintf("Your agent %s %s a request of %s.", actor.Agent.Name, did, requesterName(req)), actor.ID)
 }

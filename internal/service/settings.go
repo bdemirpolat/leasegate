@@ -118,7 +118,11 @@ func (s *Service) readSettings(ctx context.Context) error {
 		return err
 	}
 	s.applyDebug(ctx, doc.Until)
-	return nil
+	monitoring, err := s.monitoring(ctx)
+	if err != nil {
+		return err
+	}
+	return s.applyMonitoring(ctx, monitoring)
 }
 
 func (s *Service) debugSetting(ctx context.Context) (model.Debug, error) {

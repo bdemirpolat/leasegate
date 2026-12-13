@@ -14,3 +14,15 @@
   margin: 0;
   overflow-wrap: anywhere;
 }
+
+.result {
+  max-height: 28rem;
+  overflow: auto;
+  margin: 0;
+  padding: var(--space-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  font-size: var(--text-sm);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

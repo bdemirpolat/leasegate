@@ -21,6 +21,34 @@ var (
 		Code: "invalid_repair_token", Message: "The repair token is not valid or too old. Make a new one on the server."}
 	errSetupInProgress = &Error{Status: http.StatusForbidden,
 		Code: "setup_in_progress", Message: "Setup is not finished. Finish it with the setup token first."}
+	errOTelEndpoint = &Error{Status: http.StatusBadRequest,
+		Code: "otel_endpoint", Message: "Use an https address. http works only for an address inside your private network."}
+	errOTelNothing = &Error{Status: http.StatusBadRequest,
+		Code: "otel_nothing", Message: "Choose metrics, traces or both."}
+	errOTelHeaders = &Error{Status: http.StatusBadRequest,
+		Code: "otel_headers", Message: "Write one header on each line, like Authorization: your-key."}
+	errOTelHeadersAgain = &Error{Status: http.StatusBadRequest,
+		Code: "otel_headers_again", Message: "The address changed. Enter the headers again, or remove them."}
+	errOTelTest = &Error{Status: http.StatusBadGateway,
+		Code: "otel_test_failed", Message: "The collector did not accept the test data. The server log says why."}
+	errAgentStepCode = &Error{Status: http.StatusBadRequest,
+		Code: "agent_step_code", Message: "A step can ask for a 6-digit code or let agents approve, not both."}
+	errBadLogin = &Error{Status: http.StatusUnauthorized,
+		Code: "bad_login", Message: "The email, password or code is not right."}
+	errPasswordLoginOff = &Error{Status: http.StatusConflict,
+		Code: "password_login_off", Message: "Login with a password is turned off on this server."}
+	errInviteInvalid = &Error{Status: http.StatusNotFound,
+		Code: "invite_invalid", Message: "This link is not valid anymore. Ask your leasegate admin for a new one."}
+	errWeakPassword = &Error{Status: http.StatusBadRequest,
+		Code: "weak_password", Message: "Choose another password: a long one that is not common and not used before."}
+	errWrongPassword = &Error{Status: http.StatusBadRequest,
+		Code: "wrong_password", Message: "The old password is not right."}
+	errUserExists = &Error{Status: http.StatusConflict,
+		Code: "user_exists", Message: "A person with this email already exists."}
+	errUseNewLink = &Error{Status: http.StatusConflict,
+		Code: "use_new_link", Message: "Make a new login link for this person instead."}
+	errSetByServer = &Error{Status: http.StatusConflict,
+		Code: "set_by_server", Message: "Password login is turned on and off on the server, with LEASEGATE_PASSWORD_LOGIN."}
 	errNotFound = &Error{Status: http.StatusNotFound,
 		Code: "not_found", Message: "Not found."}
 	errForbidden = &Error{Status: http.StatusForbidden,
@@ -106,6 +134,20 @@ var (
 		Code: "agent_exists", Message: "You already have an agent with this name."}
 	errTooManyAgents = &Error{Status: http.StatusConflict,
 		Code: "too_many_agents", Message: "You have 10 agent keys. Remove one first."}
+	errClusterKind = &Error{Status: http.StatusBadRequest,
+		Code: "cluster_kind", Message: "The type of a database cannot change. Add it again as a new database."}
+	errWriteURI = &Error{Status: http.StatusBadRequest,
+		Code: "write_uri", Message: "A write connection string is only for Atlas, together with the read one."}
+	errWriteServers = &Error{Status: http.StatusBadRequest,
+		Code: "write_servers", Message: "Both connection strings must name the same servers."}
+	errAtlasQueriesOnly = &Error{Status: http.StatusBadRequest,
+		Code: "atlas_queries_only", Message: "An Atlas database gives no temporary users. Choose queries."}
+	errNoWriteUser = &Error{Status: http.StatusBadRequest,
+		Code: "no_write_user", Message: "This database has no write user, so it is read only."}
+	errQueriesForPeople = &Error{Status: http.StatusBadRequest,
+		Code: "queries_for_people", Message: "One approved query at a time is a policy for people. Agents have their own query kind."}
+	errQueryPolicy = &Error{Status: http.StatusBadRequest,
+		Code: "query_policy", Message: "This policy gives one approved query at a time: send a query, and only then."}
 	errQueryOnly = &Error{Status: http.StatusForbidden,
 		Code: "query_only", Message: "This access gives no password. Send queries with run_query."}
 	errNotQueryAccess = &Error{Status: http.StatusConflict,

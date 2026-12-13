@@ -29,6 +29,11 @@ type SaveClusterInput struct {
 	// leasegate changes it to a random one that nobody knows.
 	KeepPassword bool `json:"keep_password"`
 	AllowNoTLS   bool `json:"allow_no_tls"`
+	// Kind "atlas": no temporary users. URI is a user that can only read, and
+	// WriteURI, optional, one that can write. They come together: a change
+	// with a new URI and no WriteURI removes the write user.
+	Kind     string `json:"kind,omitempty" validate:"omitempty,oneof=atlas"`
+	WriteURI string `json:"write_uri,omitempty" validate:"omitempty,startswith=mongodb://|startswith=mongodb+srv://,max=2000"`
 }
 
 // AddClusterInput is the body of POST /api/clusters.
@@ -51,6 +56,8 @@ type Cluster struct {
 	AllowedIDPs []string `json:"allowed_idps"`
 	Managers    []string `json:"managers"`
 	NoTLS       bool     `json:"no_tls"`
+	Kind        string   `json:"kind,omitempty"`
+	CanWrite    bool     `json:"can_write"` // false: an Atlas cluster without a write user
 }
 
 // ListClusters returns the clusters the actor manages.
@@ -61,7 +68,8 @@ func (s *Service) ListClusters(ctx context.Context, actor model.User) ([]Cluster
 	}
 	list := make([]Cluster, len(managed))
 	for i, c := range managed {
-		list[i] = Cluster{ID: c.ID, Name: c.Name, AllowedIDPs: c.AllowedIDPs, Managers: c.Managers, NoTLS: c.NoTLS}
+		list[i] = Cluster{ID: c.ID, Name: c.Name, AllowedIDPs: c.AllowedIDPs, Managers: c.Managers, NoTLS: c.NoTLS,
+			Kind: c.Kind, CanWrite: c.Kind != model.ClusterAtlas || c.WriteURI != nil}
 	}
 	return list, nil
 }
@@ -93,9 +101,12 @@ func (s *Service) UpdateCluster(ctx context.Context, actor model.User, id string
 	if err != nil {
 		return SaveClusterResult{}, err
 	}
+	if in.Kind != old.Kind {
+		return SaveClusterResult{}, errClusterKind
+	}
 	res, err := s.saveCluster(ctx, actor, id, in, func(ctx context.Context, doc model.Cluster) error {
 		if doc.URI == nil {
-			doc.URI, doc.NextURI, doc.NoTLS = old.URI, old.NextURI, old.NoTLS
+			doc.URI, doc.NextURI, doc.NoTLS, doc.WriteURI = old.URI, old.NextURI, old.NoTLS, old.WriteURI
 		} else if err := s.checkMove(ctx, old, in.URI); err != nil {
 			return err
 		}
@@ -123,28 +134,47 @@ func (s *Service) saveCluster(ctx context.Context, actor model.User, id string, 
 	if err := s.checkGroups(ctx, in.Managers, in.AllowedIDPs); err != nil {
 		return SaveClusterResult{}, err
 	}
-	doc := model.Cluster{ID: id, Name: in.Name, AllowedIDPs: in.AllowedIDPs, Managers: append([]string{}, in.Managers...)}
+	if in.WriteURI != "" && (in.Kind != model.ClusterAtlas || in.URI == "") {
+		return SaveClusterResult{}, errWriteURI
+	}
+	doc := model.Cluster{ID: id, Name: in.Name, AllowedIDPs: in.AllowedIDPs, Managers: append([]string{}, in.Managers...), Kind: in.Kind}
 	res := SaveClusterResult{Steps: []target.Step{}}
+	// Only a self-hosted admin user gets a new password.
+	newPassword := in.Kind != model.ClusterAtlas && !in.KeepPassword
 	if in.URI != "" {
-		cluster, err := target.Connect(in.URI)
+		cluster, noTLS, err := connectChecked(ctx, in.URI, in.AllowNoTLS)
 		if err != nil {
-			return SaveClusterResult{}, errBadURI
+			return SaveClusterResult{}, err
 		}
 		defer cluster.Close(ctx)
-		// An unencrypted connection to this computer never leaves it.
-		doc.NoTLS = slices.ContainsFunc(cluster.PlainHosts(), func(h string) bool { return !config.IsLoopback(h) })
-		if doc.NoTLS && !in.AllowNoTLS {
-			return SaveClusterResult{}, errTLSRequired
-		}
+		doc.NoTLS = noTLS
 		checkCtx, cancel := context.WithTimeout(ctx, checkDeadline)
 		defer cancel()
-		steps, ok := cluster.Check(checkCtx, !in.KeepPassword)
-		res.Steps = steps
+		var ok bool
+		if in.Kind == model.ClusterAtlas {
+			if in.WriteURI != "" {
+				writer, noTLS, err := connectChecked(ctx, in.WriteURI, in.AllowNoTLS)
+				if err != nil {
+					return SaveClusterResult{}, err
+				}
+				defer writer.Close(ctx)
+				if !cluster.SameServers(in.WriteURI) {
+					return SaveClusterResult{}, errWriteServers
+				}
+				cluster.Writer, doc.NoTLS = writer, doc.NoTLS || noTLS
+			}
+			res.Steps, ok = cluster.CheckLimited(checkCtx)
+		} else {
+			res.Steps, ok = cluster.Check(checkCtx, newPassword)
+		}
 		if !ok {
 			return res, nil
 		}
 		doc.URI = s.box.Seal([]byte(in.URI), secret.ClusterURI, id)
-		if !in.KeepPassword {
+		if in.WriteURI != "" {
+			doc.WriteURI = s.box.Seal([]byte(in.WriteURI), secret.ClusterURI, writeID(id))
+		}
+		if newPassword {
 			// Saved before the change, so a crash cannot lock us out.
 			doc.NextURI = s.box.Seal([]byte(target.WithPassword(in.URI, rand.Text())), secret.ClusterURI, id)
 		}
@@ -165,11 +195,31 @@ func (s *Service) saveCluster(ctx context.Context, actor model.User, id string, 
 		return s.audit(ctx, event)
 	})
 	res.Saved = err == nil
-	if res.Saved && in.URI != "" && !in.KeepPassword {
+	if res.Saved && in.URI != "" && newPassword {
 		res.Steps = append(res.Steps, s.changeAdminPassword(ctx, id))
 	}
 	return res, err
 }
+
+// connectChecked opens a connection string of the input and refuses one
+// without TLS, unless the admin allowed it.
+func connectChecked(ctx context.Context, uri string, allowNoTLS bool) (*target.Cluster, bool, error) {
+	cluster, err := target.Connect(uri)
+	if err != nil {
+		return nil, false, errBadURI
+	}
+	// An unencrypted connection to this computer never leaves it.
+	noTLS := slices.ContainsFunc(cluster.PlainHosts(), func(h string) bool { return !config.IsLoopback(h) })
+	if noTLS && !allowNoTLS {
+		cluster.Close(ctx)
+		return nil, false, errTLSRequired
+	}
+	return cluster, noTLS, nil
+}
+
+// writeID binds the sealed write connection string to its place, so it cannot
+// be swapped with the read one.
+func writeID(cluster string) string { return cluster + "/write" }
 
 // changeAdminPassword reports the password change of a new connection string.
 // withCluster does the change, and tries again at every use until it works.
@@ -210,7 +260,8 @@ func (s *Service) checkMove(ctx context.Context, old model.Cluster, newURI strin
 	return nil
 }
 
-// withCluster connects to a cluster with its admin user, runs fn and closes
+// withCluster connects to a cluster with its stored user (the admin user, or on
+// Atlas the read user and the write user), runs fn and closes
 // the connection. It is the only place that opens the stored connection string,
 // which never leaves this function (design 9.1).
 func (s *Service) withCluster(ctx context.Context, id string, fn func(*target.Cluster) error) (err error) {
@@ -219,8 +270,8 @@ func (s *Service) withCluster(ctx context.Context, id string, fn func(*target.Cl
 	if err != nil {
 		return err
 	}
-	connect := func(sealed []byte) (*target.Cluster, error) {
-		uri, err := s.box.Open(sealed, secret.ClusterURI, id)
+	connect := func(sealed []byte, sealedFor string) (*target.Cluster, error) {
+		uri, err := s.box.Open(sealed, secret.ClusterURI, sealedFor)
 		if err != nil {
 			return nil, fmt.Errorf("decrypt connection string of %s (was LEASEGATE_SECRET_KEY changed?): %w", id, err)
 		}
@@ -230,13 +281,21 @@ func (s *Service) withCluster(ctx context.Context, id string, fn func(*target.Cl
 		}
 		return cluster, nil
 	}
-	cluster, err := connect(doc.URI)
+	cluster, err := connect(doc.URI, id)
 	if err != nil {
 		return err
 	}
 	defer cluster.Close(ctx)
+	if doc.WriteURI != nil {
+		writer, err := connect(doc.WriteURI, writeID(id))
+		if err != nil {
+			return err
+		}
+		defer writer.Close(ctx)
+		cluster.Writer = writer
+	}
 	if doc.NextURI != nil {
-		next, err := connect(doc.NextURI)
+		next, err := connect(doc.NextURI, id)
 		if err != nil {
 			return err
 		}

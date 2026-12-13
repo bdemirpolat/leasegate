@@ -16,6 +16,7 @@ this table.
 | `close metadata database` failed | Error | a person should look |
 | errors of Go's HTTP server, panics | Error | unexpected |
 | `all stored secrets now use the new key` | Info | result of `change-key` |
+| `setup is finished: remove LEASEGATE_ADMIN_EMAIL and LEASEGATE_ADMIN_PASSWORD, they are ignored` | Warn | a password is still in the settings of the server |
 
 ## Requests
 
@@ -31,6 +32,7 @@ this table.
 | `IdP returned an error` to the callback | Warn | can be a setup problem (user not assigned) |
 | `login failed` (IdP refuses our secret, IdP down) | Error | nobody can log in |
 | `agent tool failed` (any unexpected error of an MCP tool) | Error | unexpected |
+| `end of a query request failed, the job tries again` (request ID) | Error | unexpected |
 
 ## Actions
 
@@ -57,6 +59,9 @@ after the transaction. They hold the action, IDs and the cluster.
 | `group sync failed`, other | Warn | tried again |
 | `IdP discovery failed` (admin saves an IdP) | Warn | the admin sees it too |
 | `test email failed` | Warn | the admin sees it too |
+| `OpenTelemetry test failed` | Warn | the admin sees it too |
+| `sending to the OpenTelemetry collector failed, data is dropped` (once), `... works again` | Warn, Info | leasegate works without the collector |
+| `OpenTelemetry problem` (inside the OpenTelemetry library) | Debug | only to find a problem |
 | `email not sent, trying again` | Warn, Error if the secret cannot be opened | tried again |
 | `email not sent, giving up` | Error | somebody did not get a message |
 | `outgoing call` (`cluster`, `idp discovery`, `idp token`, `idp directory`, `mail server`) | Debug | where, time, ok. The error is on the line of who handles it |

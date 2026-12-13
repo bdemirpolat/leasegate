@@ -13,6 +13,7 @@ import (
 
 	"github.com/bdemirpolat/leasegate/internal/config"
 	"github.com/bdemirpolat/leasegate/internal/service"
+	"github.com/bdemirpolat/leasegate/internal/telemetry"
 )
 
 func TestRequestLog(t *testing.T) {
@@ -20,7 +21,7 @@ func TestRequestLog(t *testing.T) {
 	send := func(level slog.Level, path string) string {
 		out.Reset()
 		log := slog.New(NewLogHandler(slog.NewJSONHandler(&out, &slog.HandlerOptions{Level: level})))
-		router := NewRouter(nil, nil, config.Config{PublicURL: "https://example.com"}, log, fstest.MapFS{})
+		router := NewRouter(nil, testTelemetry(t), nil, config.Config{PublicURL: "https://example.com"}, log, fstest.MapFS{})
 		router.ServeHTTP(httptest.NewRecorder(), httptest.NewRequestWithContext(t.Context(), http.MethodGet, "https://example.com"+path, nil))
 		return out.String()
 	}
@@ -66,4 +67,13 @@ func TestErrorLevels(t *testing.T) {
 			t.Errorf("%v logged as %q, want %s", tt.err, out.String(), tt.level)
 		}
 	}
+}
+
+func testTelemetry(t *testing.T) *telemetry.Telemetry {
+	t.Helper()
+	tel, err := telemetry.New("test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return tel
 }

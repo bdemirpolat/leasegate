@@ -21,7 +21,7 @@ func TestNewUnreachable(t *testing.T) {
 		DatabaseURI:  "mongodb://127.0.0.1:1/?serverSelectionTimeoutMS=300",
 		DatabaseName: "unused",
 	}
-	_, err := New(t.Context(), cfg, nil, slog.New(slog.DiscardHandler))
+	_, err := New(t.Context(), cfg, nil, slog.New(slog.DiscardHandler), nil)
 	if err == nil || !strings.Contains(err.Error(), "reach metadata database") {
 		t.Fatalf("New() error = %v, want a 'reach metadata database' error", err)
 	}

@@ -1,30 +1,50 @@
 import { useState } from 'react'
 import {
+  useInviteUser,
   useResetAuthenticator,
+  useResetLogin,
   useSetAdmin,
+  useSetUserEnabled,
   useUsers,
+  type Invite,
   type User,
 } from '../../api/users'
 import { Badge } from '../../components/Badge'
 import { Button } from '../../components/Button'
 import { ConfirmDialog } from '../../components/ConfirmDialog'
-import { FormButtons } from '../../components/Form'
+import { Alert } from '../../components/Alert'
+import { CopyField } from '../../components/CopyField'
+import { Dialog } from '../../components/Dialog'
+import { Field } from '../../components/Field'
+import { Form, FormButtons } from '../../components/Form'
 import { InfoBox } from '../../components/InfoBox'
 import { Loaded } from '../../components/Loaded'
 import { Muted } from '../../components/Muted'
 import { Page } from '../../components/Page'
 import { Table } from '../../components/Table'
 
+type Props = { ownID: string; passwordLogin: boolean }
+
 /** Everyone who has logged in. Nobody can change their own account. */
-export function UsersPage({ ownID }: { ownID: string }) {
+export function UsersPage({ ownID, passwordLogin }: Props) {
   const users = useUsers()
+  const [adding, setAdding] = useState(false)
   return (
-    <Page title="Users">
+    <Page
+      title="Users"
+      actions={
+        passwordLogin && (
+          <Button onClick={() => setAdding(true)}>Add person</Button>
+        )
+      }
+    >
       <InfoBox>
-        Everyone who has logged in once is here. You cannot add people: they
-        come from your identity provider. The authenticator is the phone app for
-        approvals that need a 6-digit code.
+        {passwordLogin
+          ? 'People with a password account are added here. People of an identity provider appear after their first login.'
+          : 'Everyone who has logged in once is here. You cannot add people: they come from your identity provider.'}{' '}
+        The authenticator is the phone app for 6-digit codes.
       </InfoBox>
+      {adding && <AddPerson onClose={() => setAdding(false)} />}
       <Loaded query={users}>
         {(list) => (
           <Table columns={['User', 'Identity provider', 'Authenticator', '']}>
@@ -39,10 +59,12 @@ export function UsersPage({ ownID }: { ownID: string }) {
 }
 
 function Row({ user, own }: { user: User; own: boolean }) {
-  const [open, setOpen] = useState<'admin' | 'reset'>()
+  const [open, setOpen] = useState<'admin' | 'reset' | 'link' | 'off'>()
   const close = () => setOpen(undefined)
   const setAdmin = useSetAdmin()
   const reset = useResetAuthenticator()
+  const setEnabled = useSetUserEnabled()
+  const local = user.idp_id === 'local'
   const adminLabel = user.is_admin ? 'Remove admin' : 'Make admin'
   const who = `${user.email} (${user.idp_id})`
   return (
@@ -50,6 +72,8 @@ function Row({ user, own }: { user: User; own: boolean }) {
       <td>
         <strong>{user.name || user.email}</strong>
         {user.is_admin && <Badge>Admin</Badge>}
+        {user.off && <Badge muted>Off</Badge>}
+        {user.invited && !user.off && <Badge muted>Invited</Badge>}
         <Muted>{user.email}</Muted>
       </td>
       <td>{user.idp_id}</td>
@@ -66,7 +90,25 @@ function Row({ user, own }: { user: User; own: boolean }) {
             >
               {adminLabel}
             </Button>
-            {user.has_authenticator && (
+            {local && (
+              <>
+                <Button
+                  variant="secondary"
+                  aria-label={`New login link: ${who}`}
+                  onClick={() => setOpen('link')}
+                >
+                  New login link
+                </Button>
+                <Button
+                  variant={user.off ? 'secondary' : 'danger'}
+                  aria-label={`Turn ${user.off ? 'on' : 'off'}: ${who}`}
+                  onClick={() => setOpen('off')}
+                >
+                  Turn {user.off ? 'on' : 'off'}
+                </Button>
+              </>
+            )}
+            {user.has_authenticator && !local && (
               <Button
                 variant="danger"
                 aria-label={`Reset authenticator: ${who}`}
@@ -93,6 +135,22 @@ function Row({ user, own }: { user: User; own: boolean }) {
             </p>
           </ConfirmDialog>
         )}
+        {open === 'link' && <NewLink user={user} onClose={close} />}
+        {open === 'off' && (
+          <ConfirmDialog
+            title={`Turn ${user.off ? 'on' : 'off'} ${user.email}?`}
+            confirmLabel={user.off ? 'Turn on' : 'Turn off'}
+            change={setEnabled}
+            input={{ id: user.id, enabled: user.off }}
+            onClose={close}
+          >
+            <p>
+              {user.off
+                ? `${who} can log in again.`
+                : `${who} is logged out now and cannot log in. Their temporary database users and agent keys are removed.`}
+            </p>
+          </ConfirmDialog>
+        )}
         {open === 'reset' && (
           <ConfirmDialog
             title="Reset authenticator app?"
@@ -109,5 +167,107 @@ function Row({ user, own }: { user: User; own: boolean }) {
         )}
       </td>
     </tr>
+  )
+}
+
+/** The link is shown once, so only the Done button closes the dialog. */
+function LinkDone({
+  invite,
+  onClose,
+}: {
+  invite: Invite
+  onClose: () => void
+}) {
+  return (
+    <>
+      <p>
+        Send this link to the person. It works once, for 72 hours, and is not
+        shown again.
+      </p>
+      <CopyField label="Login link" value={invite.link} />
+      <FormButtons>
+        <Button onClick={onClose}>Done</Button>
+      </FormButtons>
+    </>
+  )
+}
+
+function AddPerson({ onClose }: { onClose: () => void }) {
+  const invite = useInviteUser()
+  const [email, setEmail] = useState('')
+  const [name, setName] = useState('')
+  return (
+    <Dialog title="Add person" onClose={onClose} easyClose={false}>
+      {invite.data ? (
+        <LinkDone invite={invite.data} onClose={onClose} />
+      ) : (
+        <Form
+          onSubmit={() =>
+            invite.mutate({ email: email.trim(), name: name.trim() })
+          }
+        >
+          {invite.error && <Alert>{invite.error.message}</Alert>}
+          <Field label="Email">
+            {(control) => (
+              <input
+                {...control}
+                type="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                required
+                maxLength={300}
+                autoFocus
+              />
+            )}
+          </Field>
+          <Field label="Name">
+            {(control) => (
+              <input
+                {...control}
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                required
+                maxLength={100}
+              />
+            )}
+          </Field>
+          <FormButtons>
+            <Button type="submit" disabled={invite.isPending}>
+              Make login link
+            </Button>
+            <Button variant="secondary" onClick={onClose}>
+              Cancel
+            </Button>
+          </FormButtons>
+        </Form>
+      )}
+    </Dialog>
+  )
+}
+
+function NewLink({ user, onClose }: { user: User; onClose: () => void }) {
+  const reset = useResetLogin()
+  return (
+    <Dialog title="New login link" onClose={onClose} easyClose={false}>
+      {reset.data ? (
+        <LinkDone invite={reset.data} onClose={onClose} />
+      ) : (
+        <Form onSubmit={() => reset.mutate(user.id)}>
+          {reset.error && <Alert>{reset.error.message}</Alert>}
+          <p>
+            For a lost password or phone. {user.email} is logged out, and the
+            old password, authenticator app and agent keys stop working.
+          </p>
+          <FormButtons>
+            <Button type="submit" variant="danger" disabled={reset.isPending}>
+              Make new link
+            </Button>
+            <Button variant="secondary" onClick={onClose}>
+              Cancel
+            </Button>
+          </FormButtons>
+        </Form>
+      )}
+    </Dialog>
   )
 }

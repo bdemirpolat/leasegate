@@ -14,7 +14,7 @@ import (
 func newProtectTestRouter(t *testing.T, publicURL string) http.Handler {
 	t.Helper()
 	webApp := fstest.MapFS{"index.html": {Data: []byte(`<html><meta name="csp-nonce" content="__CSP_NONCE__" /></html>`)}}
-	return NewRouter(nil, nil, config.Config{PublicURL: publicURL}, slog.New(slog.DiscardHandler), webApp)
+	return NewRouter(nil, testTelemetry(t), nil, config.Config{PublicURL: publicURL}, slog.New(slog.DiscardHandler), webApp)
 }
 
 func TestHostCheck(t *testing.T) {
@@ -178,7 +178,7 @@ func TestCacheHeaders(t *testing.T) {
 		"index.html":        {Data: []byte(`<html><meta name="csp-nonce" content="__CSP_NONCE__" /></html>`)},
 		"assets/app-abc.js": {Data: []byte(`console.log("ok")`)},
 	}
-	router := NewRouter(nil, nil, config.Config{PublicURL: "https://jit.example.com"}, slog.New(slog.DiscardHandler), webApp)
+	router := NewRouter(nil, testTelemetry(t), nil, config.Config{PublicURL: "https://jit.example.com"}, slog.New(slog.DiscardHandler), webApp)
 
 	tests := []struct {
 		name   string

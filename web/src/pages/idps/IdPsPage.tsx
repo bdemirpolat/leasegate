@@ -82,32 +82,36 @@ function Row({ idp, own, onEdit }: RowProps) {
         {own && <Muted>You are logged in with this one.</Muted>}
       </td>
       <td>
-        {idpKindLabels[idp.kind]}
+        {idp.kind === 'password' ? 'Built in' : idpKindLabels[idp.kind]}
         <Muted>{idp.tenant_id ?? idp.domain ?? idp.issuer}</Muted>
         {idp.syncs && idp.enabled && <GroupSync idp={idp} />}
       </td>
       <td>
-        <FormButtons>
-          <Button
-            variant="secondary"
-            aria-label={`Edit ${idp.name}`}
-            onClick={onEdit}
-          >
-            Edit
-          </Button>
-          {!own && (
+        {idp.kind === 'password' ? (
+          <Muted>Set on the server with LEASEGATE_PASSWORD_LOGIN.</Muted>
+        ) : (
+          <FormButtons>
             <Button
-              variant={idp.enabled ? 'danger' : 'secondary'}
-              aria-label={`Turn ${idp.enabled ? 'off' : 'on'} ${idp.name}`}
-              disabled={setEnabled.isPending}
-              onClick={() =>
-                idp.enabled ? setConfirming(true) : setEnabled.mutate(true)
-              }
+              variant="secondary"
+              aria-label={`Edit ${idp.name}`}
+              onClick={onEdit}
             >
-              {idp.enabled ? 'Turn off' : 'Turn on'}
+              Edit
             </Button>
-          )}
-        </FormButtons>
+            {!own && (
+              <Button
+                variant={idp.enabled ? 'danger' : 'secondary'}
+                aria-label={`Turn ${idp.enabled ? 'off' : 'on'} ${idp.name}`}
+                disabled={setEnabled.isPending}
+                onClick={() =>
+                  idp.enabled ? setConfirming(true) : setEnabled.mutate(true)
+                }
+              >
+                {idp.enabled ? 'Turn off' : 'Turn on'}
+              </Button>
+            )}
+          </FormButtons>
+        )}
         {setEnabled.error && !confirming && (
           <Alert>{setEnabled.error.message}</Alert>
         )}

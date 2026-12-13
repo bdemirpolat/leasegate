@@ -14,6 +14,9 @@ import (
 type UserView struct {
 	Me
 	HasAuthenticator bool `json:"has_authenticator"`
+	// Off and Invited are set only for password accounts.
+	Off     bool `json:"off"`
+	Invited bool `json:"invited"` // no password yet
 }
 
 // SetAdminInput is the body of PUT /api/users/{id}/admin.
@@ -38,9 +41,18 @@ func (s *Service) ListUsers(ctx context.Context, actor model.User) ([]UserView, 
 	for _, a := range apps {
 		has[a.UserID] = true
 	}
+	accounts, err := find[model.Password](ctx, s.db.Collection(model.PasswordCollection), bson.D{})
+	if err != nil {
+		return nil, err
+	}
+	account := map[bson.ObjectID]model.Password{}
+	for _, a := range accounts {
+		account[a.UserID] = a
+	}
 	views := make([]UserView, len(users))
 	for i, u := range users {
-		views[i] = UserView{Me: MeOf(u), HasAuthenticator: has[u.ID]}
+		a, ok := account[u.ID]
+		views[i] = UserView{Me: MeOf(u), HasAuthenticator: has[u.ID], Off: a.Off, Invited: ok && a.Hash == nil}
 	}
 	return views, nil
 }

@@ -2,6 +2,8 @@ import { useState } from 'react'
 import { useAgents, useCreateAgent, useDeleteAgent } from '../../api/agents'
 import { Alert } from '../../components/Alert'
 import { Button } from '../../components/Button'
+import { Badge } from '../../components/Badge'
+import { Checkbox } from '../../components/Choices'
 import { ConfirmDialog } from '../../components/ConfirmDialog'
 import { CopyField } from '../../components/CopyField'
 import { Field } from '../../components/Field'
@@ -16,6 +18,7 @@ export function AgentKeys() {
   const create = useCreateAgent()
   const remove = useDeleteAgent()
   const [name, setName] = useState('')
+  const [approves, setApproves] = useState(false)
   const [removing, setRemoving] = useState<{ id: string; name: string }>()
   const url = `${window.location.origin}/mcp`
 
@@ -24,8 +27,8 @@ export function AgentKeys() {
       <h2>Agents</h2>
       <Muted>
         An agent, for example a coding assistant, can ask for access in your
-        name. It gets only what the policies for agents give, people approve it,
-        and it can never approve anything.
+        name. It gets only what the policies for agents give. It can approve
+        only if you allow it here and the policy step allows agents too.
       </Muted>
       <Loaded query={agents} empty="You have no agent keys.">
         {(list) => (
@@ -34,7 +37,9 @@ export function AgentKeys() {
               const ended = new Date(a.expires_at) <= new Date()
               return (
                 <tr key={a.id}>
-                  <td>{a.name}</td>
+                  <td>
+                    {a.name} {a.approves && <Badge muted>May approve</Badge>}
+                  </td>
                   <td>
                     {ended
                       ? 'Ended'
@@ -72,7 +77,15 @@ export function AgentKeys() {
       )}
       <Form
         onSubmit={() =>
-          create.mutate(name.trim(), { onSuccess: () => setName('') })
+          create.mutate(
+            { name: name.trim(), approves },
+            {
+              onSuccess: () => {
+                setName('')
+                setApproves(false)
+              },
+            },
+          )
         }
       >
         <Field label="New agent name">
@@ -88,6 +101,17 @@ export function AgentKeys() {
             />
           )}
         </Field>
+        <Checkbox
+          label="This agent may approve requests for me"
+          checked={approves}
+          onChange={setApproves}
+        />
+        {approves && (
+          <Muted>
+            Only where a policy step allows agents. An agent can be tricked by
+            text it reads, so give this to an agent that does nothing else.
+          </Muted>
+        )}
         {create.error && <Alert>{create.error.message}</Alert>}
         <FormButtons>
           <Button type="submit" disabled={create.isPending}>

@@ -62,7 +62,7 @@ func (v viewer) covers(p model.Policy, resources []string, access string, minute
 	if !v.offers(p) {
 		return errPolicyNotForYou
 	}
-	outside := slices.ContainsFunc(resources, func(r string) bool { return !slices.Contains(p.Resources, r) })
+	outside := slices.ContainsFunc(resources, func(r string) bool { return !model.Covers(p.Resources, r) })
 	if outside || access == model.AccessWrite && p.Access != model.AccessWrite || minutes > p.MaxMinutes {
 		return errOutsidePolicy
 	}
@@ -77,7 +77,7 @@ func (v viewer) offers(p model.Policy) bool {
 
 // coversRequest is covers for a request that was already made.
 func (v viewer) coversRequest(p model.Policy, r model.Request) error {
-	if p.Agents != r.Mode {
+	if p.Mode() != r.Mode || p.Queries != (r.Query != nil) {
 		return errPolicyNotForYou
 	}
 	return v.covers(p, r.Resources, r.Access, r.Minutes)
@@ -94,20 +94,34 @@ func agentID(u model.User) bson.ObjectID {
 }
 
 // mayDecide is true for an approver of any step who is not the requester. They
-// decide about the writes of an agent.
+// decide about the writes of an agent. An agent may only when such a step
+// allows agents and no step asks for a code.
 func (v viewer) mayDecide(r model.Request) bool {
-	return v.Agent == nil && !v.same(r.Requester) && v.allowed(r.ClusterID) &&
-		slices.ContainsFunc(r.Steps, func(s model.PolicyStep) bool { return v.inAny(s.Approvers) })
+	if v.Agent != nil && (!v.Agent.Approves || slices.ContainsFunc(r.Steps, needsCode)) {
+		return false
+	}
+	return !v.same(r.Requester) && v.allowed(r.ClusterID) && slices.ContainsFunc(r.Steps, func(s model.PolicyStep) bool {
+		return v.inAny(s.Approvers) && (v.Agent == nil || s.AllowAgents)
+	})
+}
+
+func needsCode(s model.PolicyStep) bool { return s.RequireCode }
+
+// agentMay is true when a person asks, or an agent that may approve this step.
+func (v viewer) agentMay(r model.Request) bool {
+	if v.Agent == nil {
+		return true
+	}
+	step := r.Steps[min(len(r.Approvals), len(r.Steps)-1)]
+	return v.Agent.Approves && step.AllowAgents && !step.RequireCode
 }
 
 // mayApprove checks the approval rules for the current step of a request.
 func (v viewer) mayApprove(r model.Request) error {
 	switch {
-	case v.Agent != nil:
-		return errNotApprover
 	case r.Status != model.StatusPending:
 		return errRequestChanged
-	case !v.allowed(r.ClusterID) || !v.inAny(r.WaitingFor):
+	case !v.allowed(r.ClusterID) || !v.inAny(r.WaitingFor) || !v.agentMay(r):
 		return errNotApprover
 	case v.same(r.Requester):
 		return errOwnRequest
@@ -121,9 +135,11 @@ func (v viewer) mayApprove(r model.Request) error {
 func (v viewer) same(p model.Person) bool { return v.ID == p.ID || v.Email == p.Email }
 
 // sees is true for the requester, the approvers of any step and the managers.
+// An agent sees its own requests, and what it may approve or has approved.
 func (v viewer) sees(r model.Request) bool {
 	if v.Agent != nil {
-		return v.is(r.Requester) // only its own requests
+		return v.is(r.Requester) || r.Status == model.StatusPending && v.mayApprove(r) == nil || v.mayDecide(r) ||
+			slices.ContainsFunc(r.Approvals, func(a model.Approval) bool { return a.By.AgentID == v.Agent.ID })
 	}
 	return r.Requester.ID == v.ID || v.manages(r.ClusterID) ||
 		v.allowed(r.ClusterID) && slices.ContainsFunc(r.Steps, func(s model.PolicyStep) bool { return v.inAny(s.Approvers) })

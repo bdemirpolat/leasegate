@@ -13,7 +13,8 @@ export const idpKindLabels: Record<IdPKind, string> = {
 export type IdP = {
   id: string
   name: string
-  kind: IdPKind
+  /** 'password' is the built-in one, set on the server. */
+  kind: IdPKind | 'password'
   tenant_id?: string
   domain?: string
   issuer?: string
@@ -30,8 +31,9 @@ export type IdP = {
 
 export type AddIdPInput = Omit<
   IdP,
-  'enabled' | 'syncs' | 'synced_at' | 'sync_error'
+  'kind' | 'enabled' | 'syncs' | 'synced_at' | 'sync_error'
 > & {
+  kind: IdPKind
   client_secret: string
   /** Google only: the key file of a service account, for group sync. */
   service_account?: string

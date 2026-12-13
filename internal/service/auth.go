@@ -83,10 +83,8 @@ func (s *Service) FinishLogin(ctx context.Context, in FinishLoginInput) (NewSess
 		return NewSession{}, fmt.Errorf("finish login: %w", err)
 	}
 
-	token := rand.Text()
-	hash := sha256.Sum256([]byte(token))
 	now := s.now()
-	expires := now.Add(sessionLifetime)
+	var session NewSession
 	err = s.inTx(ctx, func(ctx context.Context) error {
 		setup, err := s.setup(ctx)
 		if err != nil {
@@ -131,29 +129,36 @@ func (s *Service) FinishLogin(ctx context.Context, in FinishLoginInput) (NewSess
 		}
 
 		if makeAdmin {
-			_, err := s.db.Collection(model.SettingsCollection).UpdateOne(ctx,
-				bson.D{{Key: "_id", Value: model.SetupID}},
-				bson.D{{Key: "$set", Value: bson.D{{Key: "completed_at", Value: now}}}})
-			if err != nil {
-				return fmt.Errorf("finish setup: %w", err)
+			if err := s.finishSetup(ctx); err != nil {
+				return err
 			}
 			if err := s.audit(ctx, byUser(user, model.ActionSetupCompleted)); err != nil {
 				return err
 			}
 		}
 
-		session := model.Session{ID: hash[:], UserID: user.ID, IDPID: user.IDPID, CreatedAt: now, ExpiresAt: expires}
-		if _, err := s.db.Collection(model.SessionCollection).InsertOne(ctx, session); err != nil {
-			return fmt.Errorf("save session: %w", err)
-		}
-		event := byUser(user, model.ActionLogin)
-		event.Target = in.IDPID
-		return s.audit(ctx, event)
+		session, err = s.startSession(ctx, user)
+		return err
 	})
 	if err != nil {
 		return NewSession{}, err
 	}
-	return NewSession{Token: token, ExpiresAt: expires}, nil
+	return session, nil
+}
+
+// startSession creates a login session with its audit event. Call it inside inTx.
+func (s *Service) startSession(ctx context.Context, user model.User) (NewSession, error) {
+	token := rand.Text()
+	hash := sha256.Sum256([]byte(token))
+	now := s.now()
+	expires := now.Add(sessionLifetime)
+	session := model.Session{ID: hash[:], UserID: user.ID, IDPID: user.IDPID, CreatedAt: now, ExpiresAt: expires}
+	if _, err := s.db.Collection(model.SessionCollection).InsertOne(ctx, session); err != nil {
+		return NewSession{}, fmt.Errorf("save session: %w", err)
+	}
+	event := byUser(user, model.ActionLogin)
+	event.Target = user.IDPID
+	return NewSession{Token: token, ExpiresAt: expires}, s.audit(ctx, event)
 }
 
 // UserBySession returns the user of a session cookie value.

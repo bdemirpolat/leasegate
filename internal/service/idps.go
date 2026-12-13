@@ -93,7 +93,9 @@ func (s *Service) SetupIDP(ctx context.Context, in AddIDPInput) error {
 		if setup.CompletedAt != nil {
 			return errSetupCompleted
 		}
-		if _, err := s.db.Collection(model.IDPCollection).DeleteMany(ctx, bson.D{}); err != nil {
+		// The built-in provider of password logins stays.
+		others := bson.D{{Key: "_id", Value: bson.D{{Key: "$ne", Value: model.LocalIDP}}}}
+		if _, err := s.db.Collection(model.IDPCollection).DeleteMany(ctx, others); err != nil {
 			return fmt.Errorf("replace setup IdP: %w", err)
 		}
 		return s.insertIDP(ctx, model.AuditEvent{Actor: model.ActorSetup}, doc)
@@ -136,6 +138,9 @@ func (s *Service) UpdateIDP(ctx context.Context, actor model.User, id string, in
 	if !actor.IsAdmin {
 		return errForbidden
 	}
+	if id == model.LocalIDP {
+		return errSetByServer
+	}
 	set := bson.D{{Key: "name", Value: in.Name}, {Key: "client_id", Value: in.ClientID}}
 	if in.ClientSecret != "" {
 		set = append(set, bson.E{Key: "client_secret", Value: s.box.Seal([]byte(in.ClientSecret), secret.IDPSecret, id)})
@@ -169,34 +174,36 @@ func (s *Service) SetIDPEnabled(ctx context.Context, actor model.User, id string
 	if !actor.IsAdmin {
 		return errForbidden
 	}
+	if id == model.LocalIDP {
+		return errSetByServer
+	}
 	if !enabled && id == actor.IDPID {
 		return errOwnIDP
 	}
-	action := model.ActionIDPEnabled
-	if !enabled {
-		action = model.ActionIDPDisabled
-	}
 	err := s.inTx(ctx, func(ctx context.Context) error {
-		if err := s.changeIDP(ctx, byUser(actor, ""), id, action, bson.D{{Key: "enabled", Value: enabled}}); err != nil {
-			return err
-		}
 		if enabled {
-			return nil
+			return s.changeIDP(ctx, byUser(actor, ""), id, model.ActionIDPEnabled, bson.D{{Key: "enabled", Value: true}})
 		}
-		_, err := s.db.Collection(model.SessionCollection).DeleteMany(ctx, bson.D{{Key: "idp_id", Value: id}})
-		if err != nil {
-			return fmt.Errorf("end sessions of IdP %s: %w", id, err)
-		}
-		if _, err := s.db.Collection(model.AgentKeyCollection).DeleteMany(ctx, bson.D{{Key: "idp_id", Value: id}}); err != nil {
-			return fmt.Errorf("end agent keys of IdP %s: %w", id, err)
-		}
-		return s.endAccess(ctx, bson.D{{Key: "requester.idp_id", Value: id}}, "The identity provider was turned off.")
+		return s.disableIDP(ctx, byUser(actor, ""), id)
 	})
 	if err != nil {
 		return err
 	}
 	s.wakeRevoker()
 	return nil
+}
+
+// disableIDP turns an IdP off and ends everything its users have. Call it inside inTx.
+func (s *Service) disableIDP(ctx context.Context, event model.AuditEvent, id string) error {
+	if err := s.changeIDP(ctx, event, id, model.ActionIDPDisabled, bson.D{{Key: "enabled", Value: false}}); err != nil {
+		return err
+	}
+	for _, c := range []string{model.SessionCollection, model.AgentKeyCollection} {
+		if _, err := s.db.Collection(c).DeleteMany(ctx, bson.D{{Key: "idp_id", Value: id}}); err != nil {
+			return fmt.Errorf("delete %s of IdP %s: %w", c, id, err)
+		}
+	}
+	return s.endAccess(ctx, bson.D{{Key: "requester.idp_id", Value: id}}, "The identity provider was turned off.")
 }
 
 // newIDP checks the input and makes the document. It loads the IdP's
@@ -271,7 +278,8 @@ func (s *Service) findIDPs(ctx context.Context, filter bson.D) ([]model.IDP, err
 func (s *Service) provider(ctx context.Context, id string) (*identity.Provider, error) {
 	var doc model.IDP
 	err := s.db.Collection(model.IDPCollection).
-		FindOne(ctx, bson.D{{Key: "_id", Value: id}, {Key: "enabled", Value: true}}).Decode(&doc)
+		FindOne(ctx, bson.D{{Key: "_id", Value: id}, {Key: "enabled", Value: true},
+			{Key: "kind", Value: bson.D{{Key: "$ne", Value: model.KindPassword}}}}).Decode(&doc)
 	if errors.Is(err, mongo.ErrNoDocuments) {
 		return nil, errIDPNotAvailable
 	}

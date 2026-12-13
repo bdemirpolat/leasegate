@@ -6,6 +6,7 @@ import { Loaded } from '../../components/Loaded'
 import { Muted } from '../../components/Muted'
 import { Page, Panel } from '../../components/Page'
 import { AgentKeys } from './AgentKeys'
+import { ChangePassword } from './ChangePassword'
 import { ConfirmAuthenticator, StartAuthenticator } from './Authenticator'
 
 export function ProfilePage({ me }: { me: Me }) {
@@ -22,6 +23,11 @@ export function ProfilePage({ me }: { me: Me }) {
           </Muted>
         </div>
       </Panel>
+      {me.idp_id === 'local' && (
+        <Panel>
+          <ChangePassword />
+        </Panel>
+      )}
       <Panel>
         <h2>Authenticator app</h2>
         <Muted>

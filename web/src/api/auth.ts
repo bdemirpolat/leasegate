@@ -1,5 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useChange } from './change'
 import { ApiError, api } from './client'
+import type { NewAuthenticator } from './me'
 
 /**
  * A page link, not an API call: the server redirects to the identity provider,
@@ -42,4 +44,45 @@ export function useLogout() {
     mutationFn: () => api.post('/api/auth/logout'),
     onSuccess: () => qc.setQueryData(authKeys.me, null),
   })
+}
+
+export type PasswordLoginInput = {
+  email: string
+  password: string
+  code: string
+}
+
+/** A token in `enroll` means: set a new password and connect an app first. */
+export function usePasswordLogin() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (input: PasswordLoginInput) =>
+      api.post<{ enroll: string }>('/api/auth/password', input),
+    onSuccess: ({ enroll }) =>
+      enroll ? undefined : qc.invalidateQueries({ queryKey: authKeys.me }),
+  })
+}
+
+export type Enrollment = NewAuthenticator & { email: string }
+
+export function useOpenInvite() {
+  return useMutation({
+    mutationFn: (token: string) =>
+      api.post<Enrollment>('/api/auth/invite', { token }),
+  })
+}
+
+export function useAcceptInvite() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (input: { token: string; password: string; code: string }) =>
+      api.post('/api/auth/invite/accept', input),
+    onSuccess: () => qc.invalidateQueries({ queryKey: authKeys.me }),
+  })
+}
+
+export function useChangePassword() {
+  return useChange((input: { old_password: string; new_password: string }) =>
+    api.put('/api/me/password', input),
+  )
 }

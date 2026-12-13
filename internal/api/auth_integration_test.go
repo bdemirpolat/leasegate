@@ -49,7 +49,7 @@ func TestSetupAndLogin(t *testing.T) {
 	operator.want(http.MethodPut, "/api/setup/idp", addIDPBody("typo", idp), 204, "")
 	operator.want(http.MethodPut, "/api/setup/idp", idpBody, 204, "") // replaces the first try
 	operator.want(http.MethodGet, "/api/setup", "", 200,
-		`{"completed":false,"idps":[{"id":"acme","name":"IdP acme"}],"redirect_base":"`+app+`/api/auth/callback/"}`)
+		`{"completed":false,"idps":[{"id":"acme","name":"IdP acme"}],"password_login":false,"redirect_base":"`+app+`/api/auth/callback/"}`)
 
 	// Nobody else can log in first and become admin.
 	if got := stranger.login("acme"); got != "/?login_error=setup_in_progress" {
@@ -258,12 +258,12 @@ func newTestServer(t *testing.T, logs ...io.Writer) (string, *service.Service, c
 	if len(logs) > 0 {
 		log = slog.New(NewLogHandler(slog.NewJSONHandler(logs[0], &slog.HandlerOptions{Level: slog.LevelDebug})))
 	}
-	svc, err := service.New(t.Context(), cfg, box, log)
+	svc, err := service.New(t.Context(), cfg, box, log, nil)
 	if err != nil {
 		t.Fatalf("service.New() error = %v", err)
 	}
 	t.Cleanup(func() { _ = svc.Close(context.Background()) }) // t.Context() is done in cleanup
-	router = NewRouter(svc, box, cfg, log, fstest.MapFS{"index.html": {Data: []byte("app")}})
+	router = NewRouter(svc, svc.Telemetry(), box, cfg, log, fstest.MapFS{"index.html": {Data: []byte("app")}})
 	return srv.URL, svc, cfg
 }
 

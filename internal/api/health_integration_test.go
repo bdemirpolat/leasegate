@@ -22,12 +22,12 @@ func newTestRouter(t *testing.T) (http.Handler, *service.Service) {
 	log := slog.New(slog.DiscardHandler)
 	cfg := testdb.Config(t)
 	box := testdb.Box(t, cfg)
-	svc, err := service.New(t.Context(), cfg, box, log)
+	svc, err := service.New(t.Context(), cfg, box, log, nil)
 	if err != nil {
 		t.Fatalf("service.New() error = %v", err)
 	}
 	t.Cleanup(func() { _ = svc.Close(context.Background()) }) // may already be closed by the test
-	return NewRouter(svc, box, cfg, log, fstest.MapFS{}), svc
+	return NewRouter(svc, svc.Telemetry(), box, cfg, log, fstest.MapFS{}), svc
 }
 
 // call sends one request and returns the status and body.

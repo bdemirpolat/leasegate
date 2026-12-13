@@ -15,7 +15,7 @@ need it, other people approve it, and the access ends by itself.
   leasegate. A user gets the rights of all their groups.
 - One leasegate manages many databases (clusters) and can use many IdPs. Each
   cluster can have its own IdP, managers and policies, or share them.
-- Admins draw approval chains: who can ask for what, who approves, who runs it.
+- Admins draw approval chains: who can ask for what, who approves.
 - Any approval step can ask the approver for a 6-digit code from their phone.
 - Two kinds of access:
   - **Credential**: a temporary MongoDB user (for example 15 or 30 minutes),
@@ -23,7 +23,8 @@ need it, other people approve it, and the access ends by itself.
   - **Query**: one exact query is approved, then run by leasegate. The result
     goes to the requester.
 - Everything is written to an audit log.
-- Works with self-hosted MongoDB and MongoDB Atlas.
+- Works with self-hosted MongoDB, and with MongoDB Atlas for queries only
+  (4.2).
 
 ## 2. Non-goals
 
@@ -183,11 +184,29 @@ admin user needs (section 12), so companies do not have to give `root`.
 **Atlas is different.** On Atlas, `createUser`, `dropUser`, `createRole`,
 `dropRole`, `grantRolesToUser`, `revokeRolesFromUser` and `updateUser` cannot
 be used from a database connection. Atlas rolls back user changes made any
-other way than the Atlas UI, CLI or Admin API. So for an Atlas cluster the
-admin gives an Atlas API key (with project access) plus the connection string.
-The check steps are the same; only the way we create and drop users changes.
+other way than the Atlas UI, CLI or Admin API.
 
-What the Atlas Admin API gives us (from the MongoDB docs):
+**Now: queries only.** A cluster of kind `atlas` gets no temporary users. The
+admin makes the users in Atlas and gives leasegate a connection string of a
+read user and, optionally, of a write user. Never an admin user: the check
+(`connectionStatus` with privileges) refuses a read user that can write and
+any user that can manage users, roles or databases. Passwords are not changed
+(Atlas does not allow it over a connection). The two strings must name the
+same servers.
+
+What runs there: one approved query of a person (4.4) and agents in query mode
+(4.7). Policies with temporary users are refused, and write policies need the
+write user.
+
+MongoDB then enforces only read or write, so **leasegate itself keeps a query
+inside the approved collections**: one named collection, never `system.*`, an
+allow list of aggregation stages (no `$lookup`, `$unionWith`, `$graphLookup`,
+`$out`, `$merge`) and no `$where`, `$function`, `$accumulator` or code values.
+A new stage is refused until it is added to the list. A query that breaks the
+rules is refused when it is asked, not after the approvals.
+
+**Later: the Atlas Admin API**, for temporary users. The admin then gives an
+API key with project access. From the MongoDB docs:
 
 - `POST /api/atlas/v2/groups/{groupId}/databaseUsers` and
   `DELETE .../databaseUsers/{databaseName}/{username}`.
@@ -235,22 +254,24 @@ gets the request in which order, and what happens at the end.
 
 ### 4.4 Query request
 
-1. The user writes a query in a structured form: cluster, database,
-   collection, operation and JSON body. Operations: `find`, `aggregate`,
-   `countDocuments`, `insertMany`, `updateMany`, `deleteMany`.
-2. For `updateMany` and `deleteMany`, leasegate runs a **dry run** first: it
-   counts the matching documents and shows a few of them. Approvers see this.
-3. Approval goes through the policy steps.
-4. When approved, the executor presses "Run". leasegate creates a temporary
-   user with **the requester's rights from the policy**, not the executor's
-   rights, runs the query as that user, and drops the user at once.
-   - So MongoDB itself enforces the limits. We do not parse queries to decide
-     what is allowed.
-   - So the result never contains more than the requester may see, even if a
-     DBA runs it.
-5. The result is saved (with a size limit) and only the requester can see it.
-   The requester gets a notification. The result is deleted after a set time
-   (default 24 hours).
+A policy for people can be for one query at a time (`queries`).
+
+1. The user picks the policy and writes the query: collection, operation,
+   arguments as JSON, and a reason. Operations: `find`, `count`, `aggregate`,
+   `insertMany`, `updateMany`, `deleteMany`.
+2. Approval goes through the policy steps. Approvers see the exact query.
+3. The requester presses "Run" within 24 hours. A write is shown once more
+   before it runs. The query runs **once**.
+4. On a self-hosted cluster it runs as a temporary user with the requested
+   rights, dropped right after, so MongoDB itself enforces the limits. On
+   Atlas it runs with the stored limited user (4.2).
+5. Only the requester sees the result, in the answer to "Run". It is not
+   saved. leasegate saves who ran which query, and how many documents it
+   returned or changed. A read returns at most 100 documents, within 10
+   seconds.
+
+Approvers cannot see the result, and the requester cannot change the query
+after the approval. Not built: a dry run for writes of people.
 
 ### 4.5 Approving with a 6-digit code
 
@@ -379,9 +400,9 @@ more than the admin gives to agents.
 - A user makes a key on the profile page: a name, and a token shown once.
   It needs a fresh login, lives for 30 days and is stored only as a hash.
 - The key works only on the MCP endpoint, never on the web API. So an agent
-  can do only what the tools below do. It cannot approve anything, cannot
-  manage anything (also when its owner is an admin), and sees only its own
-  requests.
+  can do only what the tools below do. It cannot manage anything (also when
+  its owner is an admin), sees only its own requests (and those it may
+  decide), and approves only as described under "Agents that approve".
 - The key ends, and all access from it, when the owner removes it, when the
   owner is removed at the IdP, or when the IdP is turned off.
 
@@ -395,6 +416,20 @@ more than the admin gives to agents.
   - **Queries only** (`query`): the agent never gets a password. It sends one
     query at a time and leasegate runs it.
 - The owner cannot approve the request of their own agent.
+
+**Agents that approve** (decided 2026-12-13)
+- Two opt-ins, both off: the policy step has "agents can approve"
+  (`allow_agents`), and the owner made the key with "may approve".
+- A step asks for a 6-digit code or allows agents, never both: an agent has no
+  code, and a code is there to prove that a person acts.
+- Everything else is as for a person: the owner must be in the approver groups
+  now, never the own request or the own agent's request, one step per person.
+- This covers requests and writes of queries. For a write, no step of the
+  request may need a code.
+- Tools for such a key: `list_approvals`, `approve_request`, `reject_request`,
+  `approve_query`, `reject_query`. The audit log shows the agent's name.
+- Known risk: the reason and the query are text of the requester, and can try
+  to steer the agent. That is why both switches are off by default.
 
 **Queries through leasegate**
 1. The agent asks for access, people approve. The time starts at the first
@@ -478,7 +513,7 @@ every provider and needs no public endpoint. SCIM can be added later.
 
 ### 5.1 Password login, for companies without SSO
 
-Decided 2026-12-12, built last (phase 5). SSO stays the default and the
+Decided 2026-12-12, built 2026-12-13. SSO stays the default and the
 recommended way. Companies with Google Workspace or Microsoft 365 already have
 SSO and do not need this. Argo CD works in a similar way: a built-in admin to
 start, local users for small teams, SSO for everyone else.
@@ -692,7 +727,7 @@ the metadata database (8.5).
 | `LEASEGATE_ADMIN_EMAIL`, `LEASEGATE_ADMIN_PASSWORD` or `LEASEGATE_ADMIN_PASSWORD_FILE` | the first admin, only with password login and only until setup is finished (5.1) |
 | `LEASEGATE_LISTEN` | listen address, default `:8080` |
 | `LEASEGATE_TRUSTED_PROXIES` | IP ranges of the reverse proxy in front of leasegate. Only from these do we believe `X-Forwarded-For` (9.3). Empty (default): never |
-| `LEASEGATE_MONITOR_LISTEN` | listen address of the monitoring port, default `127.0.0.1:9090` (`:9090` in the Docker image). It serves the monitoring page (8.2) and `/metrics` (8.4), and answers 404 until an admin turns them on in the UI |
+| `LEASEGATE_MONITOR_LISTEN` | listen address of the monitoring port, default `127.0.0.1:9464` (`:9464` in the Docker image; not 9090, which Prometheus itself uses). It serves the monitoring page (8.2) and `/metrics` (8.4), and answers 404 until an admin turns them on in the UI |
 | `LEASEGATE_LOG_LEVEL` | `info` or `debug`. Optional: if set, it wins over the UI, for when nobody can log in (8.3) |
 
 The database name is its own setting, not the path in the connection string,
@@ -861,9 +896,9 @@ for logs (8.3) apply, and more:
 - Logs are not sent through OTel. They stay on standard output, and a collector
   can read them there. The Go packages for OTel logs are not stable yet.
 
-The docs give an example Prometheus config, an example OTel Collector config, a
-Grafana dashboard file, and alerts for the important cases: an expired
-temporary user still exists, the job stopped, the error rate is high.
+The README gives an example Prometheus config and alerts for the important
+cases: an expired temporary user still exists, the revoke job stopped. Still to
+do: an OTel Collector example, a Grafana dashboard file, an error rate alert.
 
 ### 8.5 Settings page
 
@@ -874,7 +909,7 @@ live in the `settings` collection.
 |---|---|
 | Email | SMTP settings, send a test email (4.6). Slack, Teams, Telegram later |
 | Monitoring page | turn it on or off, make a new password |
-| Prometheus | turn `/metrics` on or off, see its address, copy the ready Prometheus config, download the alerts and the Grafana dashboard |
+| Prometheus | turn `/metrics` on or off, see the address of the port |
 | OpenTelemetry | turn it on or off; collector address (https; http only for a private network address, with a warning); extra headers, for example an API key (secret); send metrics, traces or both; which share of the requests to trace (default 10%); "Send test data", which shows if the collector accepted it |
 | Logs | turn debug mode on for 1, 8 or 24 hours; see how to limit the log size |
 | About | version, public URL and ports, read-only |
@@ -1091,25 +1126,24 @@ No Redis: nothing here needs it.
    **Phase 1b, before the first release**: limits, browser protection, health
    checks and idempotency (9.2 - 9.5), review of every log line, debug
    mode, log size limit, metrics and monitoring page, Docker image.
-2. **Phase 2**: query requests (dry run, run as requester rights, result to
-   requester), Atlas clusters. Agents (4.7) already have queries through
-   leasegate.
+   Done except the Docker image and ready compose file.
+2. **Phase 2**: query requests and Atlas with queries only. Done. Left: a dry
+   run for writes of people, temporary users on Atlas (Admin API).
 3. **Phase 3**: Slack, Teams and Telegram notifications, "requester's manager" as an
    approval step (from the IdP manager field), SCIM, Okta group sync.
 4. **Phase 4**: break-glass access (emergency access without approval, with
    strong audit and alerts), reports, audit export.
-5. **Phase 5**: optional password login for companies without SSO (5.1).
+5. **Phase 5**: optional password login for companies without SSO (5.1). Done.
 
 ## 11. Open questions
 
-1. Phase order: should Atlas move into phase 1? It adds a second `target`
-   implementation early.
-2. Query results: what size limit? Proposal: 1,000 documents or 5 MB.
+1. Atlas with queries only is not tested on a real cluster yet.
+2. Query results are limited to 100 documents. Is that enough for people?
 3. Should a requester be able to extend an active grant, or must they make a
    new request?
 4. Atlas: how long does a user created or deleted with the Admin API take to
    work on the cluster? Does `killOp` work on all Atlas tiers? The docs do not
-   say. We need a test on a real Atlas project before the Atlas driver ships.
+   say. We need a test on a real Atlas project before temporary users on Atlas ship.
 5. Connecting an authenticator app needs a fresh IdP login, so a thief with a
    stolen session cannot connect their own phone. Can each IdP force a new
    login and prove it (`max_age`, `auth_time`)? Test Entra ID and Google.

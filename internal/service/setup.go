@@ -20,6 +20,8 @@ type SetupStatus struct {
 	Completed bool `json:"completed"`
 	// IDPs are the enabled IdPs, one login button each.
 	IDPs []LoginOption `json:"idps"`
+	// PasswordLogin shows the email and password form.
+	PasswordLogin bool `json:"password_login"`
 	// RedirectBase + an IdP id is the redirect URI to register at that IdP.
 	RedirectBase string `json:"redirect_base"`
 }
@@ -76,11 +78,15 @@ func (s *Service) GetSetupStatus(ctx context.Context) (SetupStatus, error) {
 	if err != nil {
 		return SetupStatus{}, err
 	}
-	idps := make([]LoginOption, len(docs))
-	for i, d := range docs {
-		idps[i] = LoginOption{ID: d.ID, Name: d.Name}
+	res := SetupStatus{Completed: setup.CompletedAt != nil, IDPs: []LoginOption{}, RedirectBase: s.redirectBase}
+	for _, d := range docs {
+		if d.Kind == model.KindPassword {
+			res.PasswordLogin = true
+		} else {
+			res.IDPs = append(res.IDPs, LoginOption{ID: d.ID, Name: d.Name})
+		}
 	}
-	return SetupStatus{Completed: setup.CompletedAt != nil, IDPs: idps, RedirectBase: s.redirectBase}, nil
+	return res, nil
 }
 
 // VerifySetupToken checks a setup token. Rejected tokens are written to the
@@ -99,6 +105,18 @@ func (s *Service) VerifySetupToken(ctx context.Context, in VerifySetupTokenInput
 			return err
 		}
 		return errInvalidSetupToken
+	}
+	return nil
+}
+
+// finishSetup closes the setup. Call it inside inTx.
+func (s *Service) finishSetup(ctx context.Context) error {
+	_, err := s.db.Collection(model.SettingsCollection).UpdateOne(ctx,
+		bson.D{{Key: "_id", Value: model.SetupID}},
+		bson.D{{Key: "$set", Value: bson.D{{Key: "completed_at", Value: s.now()}}}},
+		options.UpdateOne().SetUpsert(true))
+	if err != nil {
+		return fmt.Errorf("finish setup: %w", err)
 	}
 	return nil
 }

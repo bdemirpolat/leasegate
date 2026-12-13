@@ -3,8 +3,9 @@ import { useClusters } from '../../api/clusters'
 import { useGroupLabel } from '../../api/groups'
 import {
   accessLabels,
-  agentModeLabels,
+  policyUse,
   useDeletePolicy,
+  policyUseLabels,
   usePolicies,
   type Policy,
 } from '../../api/policies'
@@ -28,7 +29,8 @@ export function PoliciesPage() {
   const groupLabel = useGroupLabel()
   const stepText = (step: Policy['steps'][number]) =>
     step.approvers.map(groupLabel).join(' or ') +
-    (step.require_code ? ' (code)' : '')
+    (step.require_code ? ' (code)' : '') +
+    (step.allow_agents ? ' (agents too)' : '')
   const [editing, setEditing] = useState<Policy | 'new'>()
   const [deleting, setDeleting] = useState<Policy>()
   return (
@@ -65,12 +67,15 @@ export function PoliciesPage() {
                 </td>
                 <td>
                   {p.requesters.map(groupLabel).join(', ')}
-                  {p.agents && <Muted>{agentModeLabels[p.agents]}</Muted>}
+                  {(p.agents || p.queries) && (
+                    <Muted>{policyUseLabels[policyUse(p)]}</Muted>
+                  )}
                 </td>
                 <td>
                   {p.resources.join(', ')}
                   <Muted>
-                    {accessLabels[p.access]}, at most {p.max_minutes} min
+                    {accessLabels[p.access]},{' '}
+                    {p.queries ? 'one query' : `at most ${p.max_minutes} min`}
                   </Muted>
                 </td>
                 <td>

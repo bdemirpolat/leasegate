@@ -30,7 +30,10 @@ export function ClusterForm({ cluster, onClose }: Props) {
   const groups = useGroups()
   const [name, setName] = useState(cluster?.name ?? '')
   const [id, setID] = useState(cluster?.id ?? '')
+  const [kind, setKind] = useState(cluster?.kind)
+  const atlas = kind === 'atlas'
   const [uri, setURI] = useState('')
+  const [writeURI, setWriteURI] = useState('')
   const [allowed, setAllowed] = useState(cluster?.allowed_idps ?? [])
   const [managers, setManagers] = useState(cluster?.managers ?? [])
   const [ownPassword, setOwnPassword] = useState(true)
@@ -50,12 +53,14 @@ export function ClusterForm({ cluster, onClose }: Props) {
         id,
         name: name.trim(),
         uri: uri.trim(),
+        kind,
+        write_uri: atlas && writeURI.trim() ? writeURI.trim() : undefined,
         allowed_idps: allowed,
         // Groups of an identity provider that was unchecked are dropped.
         managers: managers.filter((m) =>
           managerOptions.some((o) => o.value === m),
         ),
-        keep_password: !ownPassword,
+        keep_password: atlas || !ownPassword,
         allow_no_tls: allowNoTLS,
       },
       {
@@ -105,12 +110,37 @@ export function ClusterForm({ cluster, onClose }: Props) {
             )}
           </Field>
         )}
+        {adding && (
+          <Field
+            label="Type"
+            hint={
+              atlas
+                ? 'Atlas allows no new users over a connection. People and agents send queries, others approve them, and leasegate runs them. Nobody gets a temporary user or password.'
+                : 'leasegate makes temporary users, and can also run approved queries.'
+            }
+          >
+            {(control) => (
+              <select
+                {...control}
+                value={kind ?? ''}
+                onChange={(e) =>
+                  setKind(e.target.value === 'atlas' ? 'atlas' : undefined)
+                }
+              >
+                <option value="">MongoDB, self-hosted</option>
+                <option value="atlas">MongoDB Atlas (queries only)</option>
+              </select>
+            )}
+          </Field>
+        )}
         <Field
-          label="Connection string"
+          label={atlas ? 'Read connection string' : 'Connection string'}
           hint={
-            adding
-              ? 'With a user that may create and remove users and roles. Stored encrypted.'
-              : 'Leave empty to keep the current one.'
+            !adding
+              ? 'Leave empty to keep the current one.'
+              : atlas
+                ? 'A database user that can only read. Never an admin user. Stored encrypted.'
+                : 'With a user that may create and remove users and roles. Stored encrypted.'
           }
         >
           {(control) => (
@@ -119,14 +149,41 @@ export function ClusterForm({ cluster, onClose }: Props) {
               type="password"
               value={uri}
               onChange={(e) => setURI(e.target.value)}
-              placeholder="mongodb://user:password@host:27017/"
+              placeholder={
+                atlas
+                  ? 'mongodb+srv://user:password@cluster.example.mongodb.net/'
+                  : 'mongodb://user:password@host:27017/'
+              }
               required={adding}
               maxLength={2000}
               autoComplete="new-password"
             />
           )}
         </Field>
-        {(adding || uri !== '') && (
+        {atlas && (
+          <Field
+            label="Write connection string (optional)"
+            hint={
+              adding
+                ? 'A user that can read and write, but not manage users. Without it, the database is read only.'
+                : 'Goes together with a new read string. A new read string without it removes the write user.'
+            }
+          >
+            {(control) => (
+              <input
+                {...control}
+                type="password"
+                value={writeURI}
+                onChange={(e) => setWriteURI(e.target.value)}
+                placeholder="mongodb+srv://user:password@cluster.example.mongodb.net/"
+                required={false}
+                maxLength={2000}
+                autoComplete="new-password"
+              />
+            )}
+          </Field>
+        )}
+        {!atlas && (adding || uri !== '') && (
           <div>
             <Checkbox
               label="Change this password to a random one (recommended)"

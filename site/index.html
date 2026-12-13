@@ -83,7 +83,10 @@
             password. Every write then waits for a person.
           </li>
           <li>Or it gets a temporary user, like a person.</li>
-          <li>An agent can never approve anything.</li>
+          <li>
+            If you turn it on, an approver's own agent can approve too. It is
+            off by default and never works together with a 6-digit code.
+          </li>
         </ul>
       </section>
 
@@ -114,10 +117,32 @@
             <p>Every login, change, approval, temporary user and agent query.</p>
           </li>
           <li>
+            <h3>Monitoring</h3>
+            <p>A status page, Prometheus metrics and OpenTelemetry.</p>
+          </li>
+          <li>
+            <h3>No SSO? That works</h3>
+            <p>Optional password accounts with an authenticator app.</p>
+          </li>
+          <li>
             <h3>Notifications</h3>
             <p>In the app and by email.</p>
           </li>
         </ul>
+      </section>
+
+      <section class="wrap">
+        <h2>One query at a time, also on Atlas</h2>
+        <p>
+          Instead of a temporary user, a developer can ask to run one exact
+          query. Others approve it, the developer runs it once, and only they
+          see the result.
+        </p>
+        <p>
+          On MongoDB Atlas, leasegate runs queries only: one approved query for
+          people, and query mode for agents. It gives no temporary users there.
+          Not yet tested on a real Atlas cluster.
+        </p>
       </section>
 
       <section class="wrap" id="security">
@@ -138,8 +163,8 @@
       <section class="wrap">
         <h2>Not there yet</h2>
         <p>
-          Docker image, MongoDB Atlas, approving one exact query for people, Prometheus and
-          OpenTelemetry, chat notifications and login without SSO.
+          Docker image, temporary users on MongoDB Atlas, a Grafana dashboard
+          and chat notifications.
         </p>
       </section>
     </main>

@@ -1,7 +1,11 @@
 import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, test } from 'vitest'
-import { emailHandlers, systemHandlers } from '../../api/settings.mocks'
+import {
+  emailHandlers,
+  monitoringHandlers,
+  systemHandlers,
+} from '../../api/settings.mocks'
 import { renderWithQuery } from '../../test/render'
 import { server } from '../../test/server'
 import { SettingsPage } from './SettingsPage'
@@ -9,7 +13,11 @@ import { SettingsPage } from './SettingsPage'
 test('an admin turns email on and sees why a test failed', async () => {
   const user = userEvent.setup()
   const { handlers, sent } = emailHandlers()
-  server.use(...handlers, ...systemHandlers().handlers)
+  server.use(
+    ...handlers,
+    ...systemHandlers().handlers,
+    ...monitoringHandlers().handlers,
+  )
   renderWithQuery(<SettingsPage address="admin@example.com" />)
 
   await screen.findByText('Email is off.')
@@ -32,7 +40,11 @@ test('an admin turns email on and sees why a test failed', async () => {
 test('an admin turns debug mode on and off', async () => {
   const user = userEvent.setup()
   const { handlers, sent } = systemHandlers()
-  server.use(...handlers, ...emailHandlers().handlers)
+  server.use(
+    ...handlers,
+    ...emailHandlers().handlers,
+    ...monitoringHandlers().handlers,
+  )
   renderWithQuery(<SettingsPage address="admin@example.com" />)
 
   await screen.findByText('Debug mode is off.')
@@ -44,4 +56,24 @@ test('an admin turns debug mode on and off', async () => {
   await user.click(screen.getByRole('button', { name: 'Turn off' }))
   await screen.findByText('Debug mode is off.')
   expect(sent).toEqual([8, 0])
+})
+
+test('an admin turns the monitoring page on and gets the password once', async () => {
+  const user = userEvent.setup()
+  const { handlers, sent } = monitoringHandlers()
+  server.use(
+    ...handlers,
+    ...emailHandlers().handlers,
+    ...systemHandlers().handlers,
+  )
+  renderWithQuery(<SettingsPage address="admin@example.com" />)
+
+  await user.click(await screen.findByLabelText('Monitoring page'))
+  await user.click(screen.getByRole('button', { name: 'Save monitoring' }))
+
+  const password = await screen.findByLabelText(
+    'Password of the monitoring port',
+  )
+  expect(password).toHaveProperty('value', 'MONITORPASSWORD')
+  expect(sent).toEqual([{ page_on: true, metrics_on: false }])
 })

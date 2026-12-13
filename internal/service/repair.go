@@ -57,6 +57,9 @@ func (s *Service) PrepareRepair(ctx context.Context) (string, error) {
 // RepairIDP changes the client of an IdP with the token of PrepareRepair. The
 // token works once. It gives no login and no other rights.
 func (s *Service) RepairIDP(ctx context.Context, in RepairIDPInput) error {
+	if in.IDPID == model.LocalIDP {
+		return errSetByServer
+	}
 	hash := sha256.Sum256([]byte(in.Token))
 	set := bson.D{{Key: "client_secret", Value: s.box.Seal([]byte(in.ClientSecret), secret.IDPSecret, in.IDPID)}}
 	if in.ClientID != "" {

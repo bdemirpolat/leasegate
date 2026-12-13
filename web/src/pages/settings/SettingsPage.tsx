@@ -4,6 +4,8 @@ import { Page } from '../../components/Page'
 import { AboutSection } from './AboutSection'
 import { EmailSection } from './EmailSection'
 import { LogsSection } from './LogsSection'
+import { MonitoringSection } from './MonitoringSection'
+import { OTelSection } from './OTelSection'
 
 /** What admins manage, except the things that have their own pages. */
 export function SettingsPage({ address }: { address: string }) {
@@ -11,6 +13,8 @@ export function SettingsPage({ address }: { address: string }) {
   return (
     <Page title="Settings" narrow>
       <EmailSection address={address} />
+      <MonitoringSection />
+      <OTelSection />
       <Loaded query={system}>
         {(data) => (
           <>

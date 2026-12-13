@@ -26,7 +26,9 @@ const policy: Policy = {
   resources: ['shop.orders', 'shop.coupons'],
   access: 'read',
   max_minutes: 30,
-  steps: [{ approvers: ['acme/team-leads'], require_code: true }],
+  steps: [
+    { approvers: ['acme/team-leads'], require_code: true, allow_agents: false },
+  ],
 }
 
 function open(path: string, data: Parameters<typeof requestHandlers>[0]) {

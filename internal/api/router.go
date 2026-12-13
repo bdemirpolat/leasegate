@@ -16,11 +16,13 @@ import (
 	"github.com/bdemirpolat/leasegate/internal/config"
 	"github.com/bdemirpolat/leasegate/internal/secret"
 	"github.com/bdemirpolat/leasegate/internal/service"
+	"github.com/bdemirpolat/leasegate/internal/telemetry"
 )
 
 // Handler holds what the HTTP handlers need.
 type Handler struct {
 	svc            *service.Service
+	tel            *telemetry.Telemetry
 	box            *secret.Box // seals cookies
 	secureCookies  bool
 	trustedProxies []netip.Prefix
@@ -31,13 +33,15 @@ type Handler struct {
 	requestLimiter *rateLimiter
 	checkLimiter   *rateLimiter
 	queryLimiter   *rateLimiter
+	accountLimiter *rateLimiter
 }
 
 // NewRouter returns the HTTP handler for the whole app. webApp is the built
 // web app (the contents of web/dist).
-func NewRouter(svc *service.Service, box *secret.Box, cfg config.Config, log *slog.Logger, webApp fs.FS) http.Handler {
+func NewRouter(svc *service.Service, tel *telemetry.Telemetry, box *secret.Box, cfg config.Config, log *slog.Logger, webApp fs.FS) http.Handler {
 	h := &Handler{
 		svc:            svc,
+		tel:            tel,
 		box:            box,
 		secureCookies:  cfg.SecureCookies(),
 		trustedProxies: cfg.TrustedProxies,
@@ -48,6 +52,7 @@ func NewRouter(svc *service.Service, box *secret.Box, cfg config.Config, log *sl
 		requestLimiter: newRateLimiter(30, time.Hour),
 		checkLimiter:   newRateLimiter(10, time.Minute),
 		queryLimiter:   newRateLimiter(30, time.Minute),
+		accountLimiter: newRateLimiter(10, time.Minute), // password tries of one account
 	}
 	serverKey := func(*http.Request) string { return "server" }
 	ipKey := func(r *http.Request) string { return clientIP(r, h.trustedProxies) }
@@ -65,8 +70,12 @@ func NewRouter(svc *service.Service, box *secret.Box, cfg config.Config, log *sl
 	mux.HandleFunc("GET /api/auth/login/{id}", h.limitBy(h.loginLimiter, ipKey, h.Login))
 	mux.HandleFunc("GET "+service.CallbackPath+"{id}", h.limitBy(h.loginLimiter, ipKey, h.Callback))
 	mux.HandleFunc("POST /api/auth/logout", h.Logout)
+	mux.HandleFunc("POST /api/auth/password", h.limitBy(h.loginLimiter, ipKey, h.PasswordLogin))
+	mux.HandleFunc("POST /api/auth/invite", h.limitBy(h.loginLimiter, ipKey, h.OpenInvite))
+	mux.HandleFunc("POST /api/auth/invite/accept", h.limitBy(h.loginLimiter, ipKey, h.AcceptInvite))
 	// Everything below needs a login. The service checks who may do what.
 	mux.HandleFunc("GET /api/me", h.requireUser(h.Me))
+	mux.HandleFunc("PUT /api/me/password", h.requireUser(h.limitBy(h.checkLimiter, userKeyFn, h.ChangePassword)))
 	mux.HandleFunc("GET /api/me/authenticator", h.requireUser(h.GetAuthenticator))
 	mux.HandleFunc("POST /api/me/authenticator", h.requireUser(h.StartAuthenticator))
 	mux.HandleFunc("POST /api/me/authenticator/confirm", h.requireUser(h.ConfirmAuthenticator))
@@ -89,6 +98,7 @@ func NewRouter(svc *service.Service, box *secret.Box, cfg config.Config, log *sl
 	mux.HandleFunc("POST /api/requests/{id}/revoke", h.requireUser(h.RevokeAccess))
 
 	mux.HandleFunc("GET /api/requests/{id}/queries", h.requireUser(h.ListQueries))
+	mux.HandleFunc("POST /api/requests/{id}/run", h.requireUser(h.limitBy(h.queryLimiter, userKeyFn, h.RunRequest)))
 	mux.HandleFunc("POST /api/requests/{id}/queries/{query}/approve", h.requireUser(h.ApproveQuery))
 	mux.HandleFunc("POST /api/requests/{id}/queries/{query}/reject", h.requireUser(h.RejectQuery))
 
@@ -111,11 +121,19 @@ func NewRouter(svc *service.Service, box *secret.Box, cfg config.Config, log *sl
 	mux.HandleFunc("GET /api/group-labels", h.requireUser(h.GroupLabels))
 	mux.HandleFunc("PUT /api/groups/local/{name}", h.requireUser(h.SaveLocalGroup))
 	mux.HandleFunc("GET /api/users", h.requireUser(h.ListUsers))
+	mux.HandleFunc("POST /api/users", h.requireUser(h.InviteUser))
+	mux.HandleFunc("POST /api/users/{id}/invite", h.requireUser(h.ResetLogin))
+	mux.HandleFunc("PUT /api/users/{id}/enabled", h.requireUser(h.SetUserEnabled))
 	mux.HandleFunc("PUT /api/users/{id}/admin", h.requireUser(h.SetAdmin))
 	mux.HandleFunc("DELETE /api/users/{id}/authenticator", h.requireUser(h.ResetAuthenticator))
 	mux.HandleFunc("GET /api/audit", h.requireUser(h.ListAudit))
 	mux.HandleFunc("GET /api/settings/system", h.requireUser(h.GetSystemSettings))
 	mux.HandleFunc("PUT /api/settings/debug", h.requireUser(h.SetDebug))
+	mux.HandleFunc("GET /api/settings/monitoring", h.requireUser(h.GetMonitoring))
+	mux.HandleFunc("PUT /api/settings/monitoring", h.requireUser(h.SaveMonitoring))
+	mux.HandleFunc("POST /api/settings/monitoring/password", h.requireUser(h.NewMonitorPassword))
+	mux.HandleFunc("PUT /api/settings/otel", h.requireUser(h.SaveOTel))
+	mux.HandleFunc("POST /api/settings/otel/test", h.requireUser(h.limitBy(h.checkLimiter, userKeyFn, h.TestOTel)))
 	mux.HandleFunc("GET /api/settings/email", h.requireUser(h.GetEmail))
 	mux.HandleFunc("PUT /api/settings/email", h.requireUser(h.SaveEmail))
 	mux.HandleFunc("DELETE /api/settings/email", h.requireUser(h.DeleteEmail))

@@ -23,7 +23,8 @@ const (
 
 // CreateAgentInput is the body of POST /api/me/agents.
 type CreateAgentInput struct {
-	Name string `json:"name" validate:"required,max=40"`
+	Name     string `json:"name" validate:"required,max=40"`
+	Approves bool   `json:"approves"` // may approve for the actor
 }
 
 // NewAgent is a new agent key. The token is shown once.
@@ -59,7 +60,7 @@ func (s *Service) CreateAgent(ctx context.Context, actor model.User, in CreateAg
 	hash := sha256.Sum256([]byte(token))
 	now := s.now()
 	agent := model.Agent{ID: bson.NewObjectID(), UserID: actor.ID, IDPID: actor.IDPID, Name: strings.TrimSpace(in.Name),
-		TokenHash: hash[:], CreatedAt: now, ExpiresAt: now.Add(agentKeyLifetime)}
+		TokenHash: hash[:], CreatedAt: now, ExpiresAt: now.Add(agentKeyLifetime), Approves: in.Approves}
 	err = s.inTx(ctx, func(ctx context.Context) error {
 		_, err := s.db.Collection(model.AgentKeyCollection).InsertOne(ctx, agent)
 		if mongo.IsDuplicateKeyError(err) {
@@ -133,5 +134,8 @@ func (s *Service) liveAgent(ctx context.Context, filter bson.D) (model.Agent, er
 func agentEvent(actor model.User, action string, a model.Agent) model.AuditEvent {
 	event := byUser(actor, action)
 	event.Target, event.Details = a.ID.Hex(), a.Name
+	if a.Approves {
+		event.Details += ", may approve"
+	}
 	return event
 }

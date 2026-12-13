@@ -4,6 +4,7 @@ import { useSetupStatus } from './api/setup'
 import { Alert } from './components/Alert'
 import { Button } from './components/Button'
 import { CenteredCard } from './components/CenteredCard'
+import { InvitePage } from './pages/login/InvitePage'
 import { LoginPage } from './pages/login/LoginPage'
 import { RepairPage } from './pages/repair/RepairPage'
 import { SetupPage } from './pages/setup/SetupPage'
@@ -41,7 +42,20 @@ export function App({ loginError }: Props) {
   if (!setup.data.completed)
     return <SetupPage status={setup.data} loginError={loginError} />
   if (pathname === '/repair') return <RepairPage idps={setup.data.idps} />
+  if (pathname === '/invite') return <InvitePage />
   if (me.data === null)
-    return <LoginPage idps={setup.data.idps} loginError={loginError} />
-  return <Pages me={me.data} redirectBase={setup.data.redirect_base} />
+    return (
+      <LoginPage
+        idps={setup.data.idps}
+        passwordLogin={setup.data.password_login}
+        loginError={loginError}
+      />
+    )
+  return (
+    <Pages
+      me={me.data}
+      redirectBase={setup.data.redirect_base}
+      passwordLogin={setup.data.password_login}
+    />
+  )
 }

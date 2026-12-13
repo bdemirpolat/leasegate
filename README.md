@@ -30,6 +30,36 @@ reason, an approval, an end time and a line in the audit log.
 4. When the time is over, leasegate removes the user and stops its running
    queries. Open connections stop working too.
 
+A policy can also be for **one query at a time**: the developer writes the
+exact query, the approvers see it and approve, and the developer runs it, once.
+leasegate runs it, and only the developer sees the result. It is not saved, and
+nobody gets a password.
+
+## MongoDB Atlas
+
+Atlas does not allow creating users over a database connection, so leasegate
+cannot make temporary users there. **It runs queries only.**
+
+| On an Atlas database | |
+|---|---|
+| One approved query (people) | Yes |
+| Agents: queries through leasegate, approving agents | Yes |
+| Temporary user and password (people or agents) | No |
+
+You make the users in Atlas yourself and give leasegate their connection
+strings: one user that can only read, and, if you want writes, a second one
+that can read and write. leasegate refuses a user that can manage users or
+the database (and a read user that can write).
+
+The limit to the approved collections is different here. MongoDB enforces only
+read or write. **leasegate itself** keeps a query inside the collections: it
+allows only aggregation stages that stay in one collection (no `$lookup`,
+`$unionWith`, `$graphLookup`, `$out`, `$merge`) and no server-side JavaScript.
+Give the two users access only to the databases people may ask for.
+
+Tested with a self-hosted MongoDB and limited users. **Not yet tested on a real
+Atlas cluster.**
+
 ## Agents (coding assistants and other programs)
 
 An agent can ask for database access too, without your password.
@@ -53,8 +83,25 @@ until an admin writes one. Each agent policy is one of two kinds:
   MongoDB limits collections, rights and time, but leasegate does not see the
   queries.
 
-An agent can never approve anything, never has admin rights, and its owner
-cannot approve its requests. Removing the key ends its access at once.
+An agent never has admin rights, and its owner cannot approve its requests.
+Removing the key ends its access at once.
+
+### Agents that approve
+
+A team lead or DBA can let their own agent approve. This is off by default and
+needs two switches:
+
+- an admin allows it on a policy step ("Let the approvers' agents approve"),
+- the approver allows it on their own agent key.
+
+A step asks for a 6-digit code **or** lets agents approve, never both. The
+usual rules stay: only an approver of that step, never their own request. The
+audit log shows that the agent did it.
+
+**Know the risk:** an agent reads text written by the person who asks (the
+reason, the query). That text can try to trick it into approving. Use this only
+where a wrong approval is not a big problem, and give the key to an agent that
+does nothing else.
 
 Good to know:
 - What the agent reads, it may send to its AI provider. Give agents only data
@@ -69,6 +116,8 @@ Good to know:
 - **Login with your company account:** Microsoft Entra ID, Google Workspace or
   any OpenID Connect provider. Several providers at the same time.
   Entra ID and Google are not yet tested with a real tenant.
+- **Login without SSO (optional):** password accounts with a required
+  authenticator app, for companies without a login provider. Off by default.
 - **Your groups:** synced from Entra ID and Google, read at login from other
   OpenID Connect providers, plus local groups.
 - **Policies:** who may ask for which collections, for how long, and who
@@ -81,16 +130,15 @@ Good to know:
   be ended early, and they end when the person loses the right.
 - **Notifications:** in the app and by email.
 - **Audit log:** every login, change, approval, temporary user and agent query.
-- **For operators:** health checks, JSON logs, debug mode from the web app.
+- **For operators:** health checks, JSON logs, debug mode from the web app, a
+  monitoring page, Prometheus metrics and OpenTelemetry.
 
 ## Not there yet
 
 - Docker image and ready compose file
-- MongoDB Atlas
-- For people: approving one exact query that leasegate runs (agents have it)
-- Prometheus metrics, OpenTelemetry and a monitoring page
+- Temporary users on MongoDB Atlas (it needs the Atlas API)
+- A ready Grafana dashboard
 - Slack, Teams and Telegram notifications
-- Login without SSO
 
 ## Security
 
@@ -101,10 +149,13 @@ Good to know:
 - TLS is required to managed databases, unless an admin turns it off.
 - Temporary passwords are shown once and never stored.
 - Logs hold no passwords, tokens or connection strings.
+- Password accounts (if turned on) always need a 6-digit code to log in. This
+  has had no outside security review.
 
 **Protect leasegate like a database administrator.** The admin user you give
 it cannot read data by itself, but it can create users and give them any
-right.
+right. On Atlas, the users you give it can read, and write if you add a write
+user.
 
 The design and its reasons are in [docs/design.md](docs/design.md).
 
@@ -113,7 +164,7 @@ The design and its reasons are in [docs/design.md](docs/design.md).
 - A MongoDB **replica set or sharded cluster** for leasegate's own data (one
   member is enough). A standalone server does not work.
 - The databases to manage, with access control turned on.
-- An OpenID Connect provider.
+- An OpenID Connect provider, or password login turned on.
 - A public `https` address. `http` works only on `localhost`.
 
 ### The admin user of a managed database
@@ -160,6 +211,9 @@ Everything else is set in the web app.
 | `LEASEGATE_DATABASE_NAME` | default `leasegate` |
 | `LEASEGATE_LISTEN` | default `:8080` |
 | `LEASEGATE_TRUSTED_PROXIES` | IP ranges of your reverse proxy, so limits see the real client address |
+| `LEASEGATE_PASSWORD_LOGIN` | `true` allows login without SSO. Default off |
+| `LEASEGATE_ADMIN_EMAIL`, `LEASEGATE_ADMIN_PASSWORD` or `_FILE` | the first admin with password login. They change the password at the first login. Remove them after setup |
+| `LEASEGATE_MONITOR_LISTEN` | the port of the monitoring page and `/metrics`, default `127.0.0.1:9464` |
 | `LEASEGATE_LOG_LEVEL` | `info` or `debug`. If set, it wins over the web app |
 
 ## Try it on your computer
@@ -204,6 +258,45 @@ It sends `/api` calls to the Go server.
   [docs/log-events.md](docs/log-events.md).
 - **Nobody can log in** (for example an expired client secret): run
   `leasegate repair-idp` on the server and follow the line it prints.
+
+### Monitoring
+
+All three are off until an admin turns them on in Settings.
+
+- **Monitoring page:** health, requests, calls to other systems and jobs of one
+  server.
+- **Prometheus:** `GET /metrics` on the same port.
+- **OpenTelemetry:** sends metrics and traces to your collector (OTLP over
+  HTTP). No users, queries or secrets are sent.
+
+The page and `/metrics` are on their own port with their own password, shown
+once. This port has no HTTPS: keep it on a private network, or use an SSH
+tunnel. A Prometheus setup:
+
+```yaml
+scrape_configs:
+  - job_name: leasegate
+    basic_auth: { username: prometheus, password_file: /etc/prometheus/leasegate-password }
+    static_configs:
+      - targets: ["127.0.0.1:9464"]
+rule_files: [leasegate-alerts.yml]
+```
+
+Two alerts worth having (`leasegate-alerts.yml`):
+
+```yaml
+groups:
+  - name: leasegate
+    rules:
+      - alert: LeasegateUserNotRemoved
+        expr: leasegate_grants_overdue > 0
+        for: 2m
+      - alert: LeasegateRevokeStopped
+        expr: time() - leasegate_revoke_last_success_seconds > 120
+```
+
+Tested with our own tests and a fake collector. Not yet tested with a real
+Prometheus or OpenTelemetry collector.
 
 ### Changing the secret key
 

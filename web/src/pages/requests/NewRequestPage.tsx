@@ -16,6 +16,7 @@ import { Form, FormButtons } from '../../components/Form'
 import { InfoBox } from '../../components/InfoBox'
 import { Loaded } from '../../components/Loaded'
 import { Page, Panel } from '../../components/Page'
+import { QueryForm } from './QueryForm'
 
 /** Asks for access with one of the policies the user may use. */
 export function NewRequestPage() {
@@ -46,7 +47,11 @@ export function NewRequestPage() {
                   </select>
                 )}
               </Field>
-              {policy && <RequestForm key={policy.id} policy={policy} />}
+              {policy?.queries ? (
+                <QueryForm key={policy.id} policy={policy} />
+              ) : (
+                policy && <RequestForm key={policy.id} policy={policy} />
+              )}
             </Panel>
           )
         }}

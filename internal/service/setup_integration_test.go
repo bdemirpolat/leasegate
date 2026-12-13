@@ -19,7 +19,7 @@ import (
 func newTestService(t *testing.T) *Service {
 	t.Helper()
 	cfg := testdb.Config(t)
-	svc, err := New(t.Context(), cfg, testdb.Box(t, cfg), slog.New(slog.DiscardHandler))
+	svc, err := New(t.Context(), cfg, testdb.Box(t, cfg), slog.New(slog.DiscardHandler), nil)
 	if err != nil {
 		t.Fatalf("New() error = %v", err)
 	}

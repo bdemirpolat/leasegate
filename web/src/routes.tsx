@@ -17,10 +17,10 @@ import { RequestsPage } from './pages/requests/RequestsPage'
 import { SettingsPage } from './pages/settings/SettingsPage'
 import { UsersPage } from './pages/users/UsersPage'
 
-type Props = { me: Me; redirectBase: string }
+type Props = { me: Me; redirectBase: string; passwordLogin: boolean }
 
 /** All pages of a logged-in user. The server checks the rights again. */
-export function Pages({ me, redirectBase }: Props) {
+export function Pages({ me, redirectBase, passwordLogin }: Props) {
   const clusters = useClusters()
   const manages = me.is_admin || (clusters.data?.length ?? 0) > 0
   return (
@@ -41,7 +41,12 @@ export function Pages({ me, redirectBase }: Props) {
           <>
             <Route path="databases" element={<ClustersPage />} />
             <Route path="groups" element={<GroupsPage />} />
-            <Route path="users" element={<UsersPage ownID={me.id} />} />
+            <Route
+              path="users"
+              element={
+                <UsersPage ownID={me.id} passwordLogin={passwordLogin} />
+              }
+            />
             <Route
               path="settings"
               element={<SettingsPage address={me.email} />}

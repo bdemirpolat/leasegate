@@ -31,5 +31,5 @@ test('shows a new agent key once, with how to connect', async () => {
   expect(screen.getByLabelText<HTMLTextAreaElement>('Header').value).toBe(
     'Authorization: Bearer lg_agent_X',
   )
-  expect(sent).toEqual([{ name: 'helper' }])
+  expect(sent).toEqual([{ name: 'helper', approves: false }])
 })

@@ -24,14 +24,15 @@ export function PolicyStory({
         <li>
           <p>
             {p.agents ? 'An agent of someone in' : 'Someone in'}{' '}
-            <Value>{p.requesters.map(groupLabel).join(' or ')}</Value> asks for
-            access to <Value>{clusterName}</Value> and writes a reason.
+            <Value>{p.requesters.map(groupLabel).join(' or ')}</Value>{' '}
+            {p.queries ? 'writes one exact query for' : 'asks for access to'}{' '}
+            <Value>{clusterName}</Value> and writes a reason.
           </p>
           <Muted>
             They can choose only from{' '}
             <Value>{p.resources.map(collections).join(', ')}</Value>,{' '}
-            {write ? 'to read or to read and write' : 'only to read'}, for at
-            most {time}.
+            {write ? 'to read or to read and write' : 'only to read'}
+            {!p.queries && <>, for at most {time}</>}.
           </Muted>
         </li>
         {p.steps.map((step, i) => (
@@ -42,10 +43,23 @@ export function PolicyStory({
               <Value>{step.approvers.map(groupLabel).join(' or ')}</Value>. One
               person must approve
               {step.require_code && ' with a 6-digit code'}.
+              {step.allow_agents &&
+                ' An approver can also let their agent do this.'}
             </p>
           </li>
         ))}
-        {p.agents === 'query' ? (
+        {p.queries ? (
+          <li>
+            <p>
+              After the {p.steps.length > 1 && 'last '}approval, the person who
+              asked runs the query, once, within 24 hours.
+            </p>
+            <Muted>
+              Only they see the result, and leasegate does not save it. Nobody
+              gets a password.
+            </Muted>
+          </li>
+        ) : p.agents === 'query' ? (
           <li>
             <p>
               The agent sends queries to leasegate and never gets a password.
@@ -70,16 +84,20 @@ export function PolicyStory({
             </Muted>
           </li>
         )}
-        <li>
-          {p.agents === 'query' ? (
-            <p>When the time is over, at most {time}, no more queries run.</p>
-          ) : (
-            <>
-              <p>When the time is over, at most {time}, the user is removed.</p>
-              <Muted>Open connections stop working too.</Muted>
-            </>
-          )}
-        </li>
+        {!p.queries && (
+          <li>
+            {p.agents === 'query' ? (
+              <p>When the time is over, at most {time}, no more queries run.</p>
+            ) : (
+              <>
+                <p>
+                  When the time is over, at most {time}, the user is removed.
+                </p>
+                <Muted>Open connections stop working too.</Muted>
+              </>
+            )}
+          </li>
+        )}
       </ol>
       <Muted>
         If anyone rejects, the request ends and nobody gets access. Nobody can

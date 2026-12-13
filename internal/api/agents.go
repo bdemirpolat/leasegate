@@ -34,6 +34,12 @@ func (h *Handler) ListQueries(w http.ResponseWriter, r *http.Request) {
 	h.reply(w, r, res, err)
 }
 
+// RunRequest runs the approved query of a person and returns its result.
+func (h *Handler) RunRequest(w http.ResponseWriter, r *http.Request) {
+	res, err := h.svc.RunRequest(r.Context(), currentUser(r), r.PathValue("id"))
+	h.reply(w, r, res, err)
+}
+
 // ApproveQuery runs a waiting write.
 func (h *Handler) ApproveQuery(w http.ResponseWriter, r *http.Request) {
 	var in service.CodeInput

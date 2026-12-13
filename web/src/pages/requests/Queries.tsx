@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import {
+  personName,
   useApproveQuery,
   useQueries,
   useRejectQuery,
@@ -17,8 +18,9 @@ import { Muted } from '../../components/Muted'
 import { Panel } from '../../components/Page'
 import { TimeAgo } from '../../components/Time'
 import styles from './Queries.module.css'
+import { QueryText } from './QueryText'
 
-/** What the agent ran through leasegate, and the writes that wait. */
+/** What ran through leasegate, and the writes of an agent that wait. */
 export function Queries({ request: r }: { request: AccessRequest }) {
   const queries = useQueries(r.id)
   const reject = useRejectQuery(r.id)
@@ -44,7 +46,7 @@ export function Queries({ request: r }: { request: AccessRequest }) {
                     {outcome(q)} · <TimeAgo iso={q.time} />
                   </Muted>
                 </div>
-                <pre className={styles.text}>{q.text}</pre>
+                {!r.query && <QueryText text={q.text} />}
                 {q.status === 'pending' && r.can_decide_queries && (
                   <FormButtons>
                     <Button
@@ -118,7 +120,7 @@ function ApproveQueryDialog({
           <strong>{documents(q.matched)}</strong> matched when the agent asked.
           It runs now, once.
         </p>
-        <pre className={styles.text}>{q.text}</pre>
+        <QueryText text={q.text} />
         {needsCode && (
           <CodeField
             value={code}
@@ -145,7 +147,7 @@ function documents(n: number): string {
 }
 
 function outcome(q: Query): string {
-  const by = q.decided_by ? ` by ${q.decided_by.email}` : ''
+  const by = q.decided_by ? ` by ${personName(q.decided_by)}` : ''
   switch (q.status) {
     case 'pending':
       return `Waits for approval, ${documents(q.matched)} matched`

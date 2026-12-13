@@ -307,12 +307,7 @@ func (s *Service) RunJobs(ctx context.Context) {
 	ticker := time.NewTicker(revokeEvery)
 	defer ticker.Stop()
 	for {
-		if err := s.endLostRights(ctx); err != nil && ctx.Err() == nil {
-			s.log.ErrorContext(ctx, "check rights of active users failed, trying again", "error", err)
-		}
-		if err := s.removeExpired(ctx, bson.D{}); err != nil && !errors.Is(err, errNotRemoved) && ctx.Err() == nil {
-			s.log.ErrorContext(ctx, "remove expired users failed, trying again", "error", err)
-		}
+		s.revoke(ctx)
 		select {
 		case <-ctx.Done():
 			return
@@ -322,14 +317,37 @@ func (s *Service) RunJobs(ctx context.Context) {
 	}
 }
 
+// overdueAfter is how long a temporary user may live past its end before the
+// metrics count it as a problem.
+const overdueAfter = time.Minute
+
+// revoke is one run of the most important job.
+func (s *Service) revoke(ctx context.Context) {
+	ctx, done := s.tel.Job(ctx, "revoke")
+	lost := s.endLostRights(ctx)
+	if lost != nil && ctx.Err() == nil {
+		s.log.ErrorContext(ctx, "check rights of active users failed, trying again", "error", lost)
+	}
+	expired := s.removeExpired(ctx, bson.D{})
+	if errors.Is(expired, errNotRemoved) {
+		expired = nil // already logged, and counted as an overdue user
+	} else if expired != nil && ctx.Err() == nil {
+		s.log.ErrorContext(ctx, "remove expired users failed, trying again", "error", expired)
+	}
+	done(errors.Join(lost, expired))
+}
+
 // runEvery runs one job now and then again and again until ctx is done.
 func (s *Service) runEvery(ctx context.Context, every time.Duration, name string, job func(context.Context) error) {
 	ticker := time.NewTicker(every)
 	defer ticker.Stop()
 	for {
-		if err := job(ctx); err != nil && ctx.Err() == nil {
-			s.log.ErrorContext(ctx, name+" failed, trying again", "error", err)
+		runCtx, done := s.tel.Job(ctx, name)
+		err := job(runCtx)
+		if err != nil && ctx.Err() == nil {
+			s.log.ErrorContext(runCtx, name+" failed, trying again", "error", err)
 		}
+		done(err)
 		select {
 		case <-ctx.Done():
 			return
@@ -433,9 +451,12 @@ func (s *Service) removeExpired(ctx context.Context, filter bson.D) error {
 func (s *Service) removeGrant(ctx context.Context, g model.Grant) error {
 	ctx, cancel := context.WithTimeout(ctx, removeTimeout)
 	defer cancel()
-	err := s.withCluster(ctx, g.ClusterID, func(cluster *target.Cluster) error {
-		return cluster.RemoveUser(ctx, g.Username)
-	})
+	var err error
+	if !g.NoUser {
+		err = s.withCluster(ctx, g.ClusterID, func(cluster *target.Cluster) error {
+			return cluster.RemoveUser(ctx, g.Username)
+		})
+	}
 	if err != nil {
 		return errors.Join(err, s.auditRevokeFailed(ctx, g))
 	}

@@ -29,10 +29,19 @@ type Config struct {
 	PublicURL string
 	// Listen is the HTTP listen address.
 	Listen string
+	// MonitorListen is the address of the monitoring page and /metrics. It has
+	// no HTTPS, so by default only this computer reaches it.
+	MonitorListen string
 	// TrustedProxies lists IP ranges allowed to set X-Forwarded-For.
 	TrustedProxies []netip.Prefix
 	// LogLevel is LEASEGATE_LOG_LEVEL. nil: not set, the web app decides.
 	LogLevel *slog.Level
+	// PasswordLogin turns on accounts with email and password (design 5.1).
+	// An env variable and not a setting, so a stolen admin session cannot do it.
+	PasswordLogin bool
+	// AdminEmail and AdminPassword make the first admin while setup is not finished.
+	AdminEmail    string
+	AdminPassword string
 }
 
 // SecureCookies is true when the public URL uses HTTPS.
@@ -44,10 +53,11 @@ func (c Config) SecureCookies() bool {
 // problem at once, so the operator can fix them in one go.
 func FromEnv(getenv func(string) string) (Config, error) {
 	cfg := Config{
-		DatabaseURI:  getenv("LEASEGATE_DATABASE_URI"),
-		DatabaseName: orDefault(getenv("LEASEGATE_DATABASE_NAME"), "leasegate"),
-		PublicURL:    strings.TrimSuffix(getenv("LEASEGATE_PUBLIC_URL"), "/"),
-		Listen:       ListenAddr(getenv),
+		DatabaseURI:   getenv("LEASEGATE_DATABASE_URI"),
+		DatabaseName:  orDefault(getenv("LEASEGATE_DATABASE_NAME"), "leasegate"),
+		PublicURL:     strings.TrimSuffix(getenv("LEASEGATE_PUBLIC_URL"), "/"),
+		Listen:        ListenAddr(getenv),
+		MonitorListen: orDefault(getenv("LEASEGATE_MONITOR_LISTEN"), "127.0.0.1:9464"),
 	}
 
 	var errs []error
@@ -84,7 +94,44 @@ func FromEnv(getenv func(string) string) (Config, error) {
 	default:
 		errs = append(errs, errors.New("LEASEGATE_LOG_LEVEL must be info or debug"))
 	}
+	switch getenv("LEASEGATE_PASSWORD_LOGIN") {
+	case "", "false":
+	case "true":
+		cfg.PasswordLogin = true
+	default:
+		errs = append(errs, errors.New("LEASEGATE_PASSWORD_LOGIN must be true or false"))
+	}
+	if err := cfg.readFirstAdmin(getenv); err != nil {
+		errs = append(errs, err)
+	}
 	return cfg, errors.Join(errs...)
+}
+
+func (c *Config) readFirstAdmin(getenv func(string) string) error {
+	c.AdminEmail = getenv("LEASEGATE_ADMIN_EMAIL")
+	password, file := getenv("LEASEGATE_ADMIN_PASSWORD"), getenv("LEASEGATE_ADMIN_PASSWORD_FILE")
+	switch {
+	case password != "" && file != "":
+		return errors.New("set only one of LEASEGATE_ADMIN_PASSWORD and LEASEGATE_ADMIN_PASSWORD_FILE")
+	case file != "":
+		raw, err := os.ReadFile(file) //nolint:gosec // the operator chooses the file
+		if err != nil {
+			return fmt.Errorf("LEASEGATE_ADMIN_PASSWORD_FILE: %w", err)
+		}
+		password = strings.TrimSpace(string(raw))
+	}
+	c.AdminPassword = password
+	switch {
+	case c.AdminEmail == "" && password == "":
+		return nil
+	case !c.PasswordLogin:
+		return errors.New("LEASEGATE_ADMIN_EMAIL and LEASEGATE_ADMIN_PASSWORD need LEASEGATE_PASSWORD_LOGIN=true")
+	case !strings.Contains(c.AdminEmail, "@"):
+		return errors.New("LEASEGATE_ADMIN_EMAIL must be an email address")
+	case len([]rune(password)) < 12 || len([]rune(password)) > 128:
+		return errors.New("LEASEGATE_ADMIN_PASSWORD must have 12 to 128 characters")
+	}
+	return nil
 }
 
 // ListenAddr is the HTTP listen address.

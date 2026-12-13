@@ -5,12 +5,14 @@ import type { SetupStatus } from './setup'
 export const newSetup: SetupStatus = {
   completed: false,
   idps: [],
+  password_login: false,
   redirect_base: 'http://localhost:8080/api/auth/callback/',
 }
 
 export const doneSetup: SetupStatus = {
   ...newSetup,
   completed: true,
+  password_login: false,
   idps: [
     { id: 'acme', name: 'Acme' },
     { id: 'partner', name: 'Partner' },

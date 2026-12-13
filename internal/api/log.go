@@ -4,8 +4,16 @@ import (
 	"context"
 	"crypto/rand"
 	"log/slog"
+	"net"
 	"net/http"
+	"net/netip"
+	"strings"
 	"time"
+
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/propagation"
+	"go.opentelemetry.io/otel/trace"
 )
 
 type logInfoKey struct{}
@@ -62,11 +70,49 @@ func (h *Handler) logRequests(next http.Handler) http.Handler {
 		r = r.WithContext(context.WithValue(r.Context(), logInfoKey{}, info))
 		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
 		start := time.Now()
-		next.ServeHTTP(rec, r)
+		ctx, span := h.startSpan(r)
+		// The mux writes the route pattern into the request it gets.
+		served := r.WithContext(ctx)
+		next.ServeHTTP(rec, served)
+		r = served
 		if isHealthCheck(r.URL.Path) {
 			return
+		}
+		// "/" is the web app and "/api/" the unknown paths.
+		h.tel.Request(ctx, r.Pattern, method(r.Method), rec.status, time.Since(start))
+		if span != nil {
+			span.SetName(r.Pattern)
+			span.SetAttributes(attribute.Int("http.response.status_code", rec.status))
+			if rec.status >= http.StatusInternalServerError {
+				span.SetStatus(codes.Error, "")
+			}
+			span.End()
 		}
 		h.log.DebugContext(r.Context(), "request", "method", r.Method, "route", r.Pattern,
 			"status", rec.status, "duration_ms", time.Since(start).Milliseconds(), "user_id", info.userID)
 	})
+}
+
+// startSpan begins the trace of an API or agent call, not of static files or
+// health checks. A trace that a trusted proxy started goes on.
+func (h *Handler) startSpan(r *http.Request) (context.Context, trace.Span) {
+	ctx := r.Context()
+	if !strings.HasPrefix(r.URL.Path, "/api/") && r.URL.Path != "/mcp" {
+		return ctx, nil
+	}
+	if host, _, err := net.SplitHostPort(r.RemoteAddr); err == nil {
+		if peer, err := netip.ParseAddr(host); err == nil && isTrustedProxy(peer.Unmap(), h.trustedProxies) {
+			ctx = propagation.TraceContext{}.Extract(ctx, propagation.HeaderCarrier(r.Header))
+		}
+	}
+	return h.tel.Tracer().Start(ctx, "HTTP request", trace.WithSpanKind(trace.SpanKindServer))
+}
+
+// method keeps made-up HTTP methods out of the metric labels.
+func method(m string) string {
+	switch m {
+	case http.MethodGet, http.MethodHead, http.MethodPost, http.MethodPut, http.MethodDelete, http.MethodOptions:
+		return m
+	}
+	return "other"
 }

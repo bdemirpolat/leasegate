@@ -95,7 +95,9 @@ export const accessRequest: AccessRequest = {
   minutes: 30,
   reason: 'ticket 1',
   status: 'pending',
-  steps: [{ approvers: ['acme/team-leads'], require_code: true }],
+  steps: [
+    { approvers: ['acme/team-leads'], require_code: true, allow_agents: false },
+  ],
   approvals: [],
   created_at: '2026-01-01T10:00:00Z',
   can_approve: false,
@@ -103,4 +105,5 @@ export const accessRequest: AccessRequest = {
   can_take: false,
   can_new_password: false,
   can_revoke: false,
+  can_run: false,
 }

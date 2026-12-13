@@ -41,6 +41,8 @@ type Grant struct {
 type Cluster struct {
 	uri    string
 	client *mongo.Client
+	// Writer is the write user of an Atlas cluster, or nil.
+	Writer *Cluster
 }
 
 // Connect opens a connection. Nothing is sent until the first command. The
@@ -373,6 +375,73 @@ func safe(err error) error {
 // isAuthError is true when a login was refused.
 func isAuthError(err error) bool {
 	return strings.Contains(err.Error(), "AuthenticationFailed") // the driver has no typed error for this
+}
+
+// Actions that a stored user of an Atlas cluster must not have.
+var (
+	adminActions = []string{"anyAction", "applyOps", "createRole", "createUser", "dropDatabase", "dropRole", "dropUser",
+		"grantRole", "impersonate", "killop", "revokeRole", "shutdown", "updateRole", "updateUser"}
+	writeActions = []string{"convertToCapped", "createCollection", "createIndex", "dropCollection", "dropIndex",
+		"insert", "remove", "renameCollectionSameDB", "update"}
+)
+
+// CheckLimited proves that the stored users of an Atlas cluster can log in and
+// are not stronger than leasegate needs: the read user cannot change anything,
+// and neither is an administrator.
+func (c *Cluster) CheckLimited(ctx context.Context) (steps []Step, ok bool) {
+	users := []struct {
+		name  string
+		conn  *Cluster
+		write bool
+	}{{"The read user can read, and cannot change data or users", c, false},
+		{"The write user can write, and cannot manage users or drop databases", c.Writer, true}}
+	for _, u := range users {
+		if u.conn == nil {
+			continue
+		}
+		if err := u.conn.checkActions(ctx, u.write); err != nil {
+			return append(steps, Step{Name: u.name, Error: err.Error()}), false
+		}
+		steps = append(steps, Step{Name: u.name})
+	}
+	return steps, true
+}
+
+func (c *Cluster) checkActions(ctx context.Context, write bool) error {
+	var status struct {
+		AuthInfo struct {
+			Users      []bson.Raw `bson:"authenticatedUsers"`
+			Privileges []struct {
+				Actions []string `bson:"actions"`
+			} `bson:"authenticatedUserPrivileges"`
+		} `bson:"authInfo"`
+	}
+	cmd := bson.D{{Key: "connectionStatus", Value: 1}, {Key: "showPrivileges", Value: true}}
+	if err := c.client.Database(authDB).RunCommand(ctx, cmd).Decode(&status); err != nil {
+		return safe(err)
+	}
+	if len(status.AuthInfo.Users) != 1 {
+		return errors.New("the connection string does not log in as one user")
+	}
+	var actions []string
+	for _, p := range status.AuthInfo.Privileges {
+		actions = append(actions, p.Actions...)
+	}
+	forbidden := adminActions
+	if !write {
+		forbidden = slices.Concat(adminActions, writeActions)
+	}
+	if i := slices.IndexFunc(actions, func(a string) bool { return slices.Contains(forbidden, a) }); i >= 0 {
+		return fmt.Errorf("the user has too many rights (%s)", actions[i])
+	}
+	need := "find"
+	if write {
+		need = "insert"
+	}
+	if !slices.Contains(actions, need) {
+		return fmt.Errorf("the user cannot %s anything", need)
+	}
+	return nil
 }
 
 // SameServers is true when uri names the servers this cluster is on.

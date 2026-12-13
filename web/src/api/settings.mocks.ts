@@ -1,5 +1,10 @@
 import { http, HttpResponse } from 'msw'
-import type { EmailSettings, SaveEmailInput, SystemSettings } from './settings'
+import type {
+  EmailSettings,
+  MonitoringSettings,
+  SaveEmailInput,
+  SystemSettings,
+} from './settings'
 
 /** Fake mail settings API, off at the start. The bodies sent are recorded. */
 export function emailHandlers() {
@@ -59,6 +64,39 @@ export function systemHandlers() {
         debug_until: hours ? '2030-01-01T00:00:00Z' : null,
       }
       return new HttpResponse(null, { status: 204 })
+    }),
+  ]
+  return { handlers, sent }
+}
+
+/** Fake monitoring API, everything off at the start. */
+export function monitoringHandlers() {
+  const sent: unknown[] = []
+  let settings: MonitoringSettings = {
+    page_on: false,
+    metrics_on: false,
+    listen: '127.0.0.1:9464',
+    has_password: false,
+    otel: {
+      on: false,
+      endpoint: '',
+      has_headers: false,
+      metrics: true,
+      traces: true,
+      sample_percent: 10,
+    },
+  }
+  const handlers = [
+    http.get('/api/settings/monitoring', () => HttpResponse.json(settings)),
+    http.put('/api/settings/monitoring', async ({ request }) => {
+      const body = (await request.json()) as {
+        page_on: boolean
+        metrics_on: boolean
+      }
+      sent.push(body)
+      const password = settings.has_password ? '' : 'MONITORPASSWORD'
+      settings = { ...settings, ...body, has_password: true }
+      return HttpResponse.json({ password })
     }),
   ]
   return { handlers, sent }

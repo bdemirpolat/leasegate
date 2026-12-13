@@ -46,7 +46,7 @@ func TestFromEnv(t *testing.T) {
 		{
 			name: "defaults",
 			env:  valid(nil),
-			want: Config{DatabaseURI: uri, DatabaseName: "leasegate", PublicURL: "https://jit.example.com", Listen: ":8080"},
+			want: Config{DatabaseURI: uri, DatabaseName: "leasegate", PublicURL: "https://jit.example.com", Listen: ":8080", MonitorListen: "127.0.0.1:9464"},
 		},
 		{
 			name: "all set, trailing slash removed",
@@ -55,12 +55,12 @@ func TestFromEnv(t *testing.T) {
 				"LEASEGATE_LISTEN":        "127.0.0.1:9000",
 				"LEASEGATE_PUBLIC_URL":    "https://jit.example.com/",
 			}),
-			want: Config{DatabaseURI: uri, DatabaseName: "jit_prod", PublicURL: "https://jit.example.com", Listen: "127.0.0.1:9000"},
+			want: Config{DatabaseURI: uri, DatabaseName: "jit_prod", PublicURL: "https://jit.example.com", Listen: "127.0.0.1:9000", MonitorListen: "127.0.0.1:9464"},
 		},
 		{
 			name: "http on localhost is allowed",
 			env:  valid(map[string]string{"LEASEGATE_PUBLIC_URL": "http://localhost:8080"}),
-			want: Config{DatabaseURI: uri, DatabaseName: "leasegate", PublicURL: "http://localhost:8080", Listen: ":8080"},
+			want: Config{DatabaseURI: uri, DatabaseName: "leasegate", PublicURL: "http://localhost:8080", Listen: ":8080", MonitorListen: "127.0.0.1:9464"},
 		},
 		{
 			name:    "nothing set",
@@ -108,7 +108,7 @@ func TestFromEnv(t *testing.T) {
 				"LEASEGATE_TRUSTED_PROXIES": "10.0.0.0/8, 127.0.0.1, ::1",
 			}),
 			want: Config{
-				DatabaseURI: uri, DatabaseName: "leasegate", PublicURL: "https://jit.example.com", Listen: ":8080",
+				DatabaseURI: uri, DatabaseName: "leasegate", PublicURL: "https://jit.example.com", Listen: ":8080", MonitorListen: "127.0.0.1:9464",
 				TrustedProxies: []netip.Prefix{
 					netip.MustParsePrefix("10.0.0.0/8"),
 					netip.MustParsePrefix("127.0.0.1/32"),

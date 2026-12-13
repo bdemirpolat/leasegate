@@ -9,6 +9,7 @@ const labels: Record<RequestStatus, string> = {
   revoked: 'Revoked',
   rejected: 'Rejected',
   cancelled: 'Cancelled',
+  done: 'Done',
 }
 
 const open: RequestStatus[] = ['pending', 'approved', 'active']

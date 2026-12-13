@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"go.mongodb.org/mongo-driver/v2/bson"
@@ -17,47 +18,64 @@ import (
 	"github.com/bdemirpolat/leasegate/internal/config"
 	"github.com/bdemirpolat/leasegate/internal/model"
 	"github.com/bdemirpolat/leasegate/internal/secret"
+	"github.com/bdemirpolat/leasegate/internal/telemetry"
 )
 
 // Service holds the dependencies of the business logic. Build it once with New.
 type Service struct {
-	client       *mongo.Client
-	db           *mongo.Database
-	box          *secret.Box
-	publicURL    string // for links in emails
-	listen       string // shown on the settings page
-	level        *LogLevel
-	redirectBase string // OIDC redirect URL without the IdP id
-	log          *slog.Logger
-	now          func() time.Time // replaced in tests
+	client    *mongo.Client
+	db        *mongo.Database
+	box       *secret.Box
+	publicURL string // for links in emails
+	listen    string // shown on the settings page
+	level     *LogLevel
+	// Monitoring (design 8.2 and 8.4).
+	tel           *telemetry.Telemetry
+	monitorListen string
+	monitor       atomic.Pointer[model.Monitoring] // the last settings that were read
+	redirectBase  string                           // OIDC redirect URL without the IdP id
+	log           *slog.Logger
+	now           func() time.Time // replaced in tests
 
 	providersMu sync.Mutex
 	providers   map[string]cachedProvider // by IdP id, loaded on first use
 
-	wake chan struct{} // tells the revoke job not to wait for its next turn
+	wake    chan struct{} // tells the revoke job not to wait for its next turn
+	hashing chan struct{} // limits password checks at the same time
 }
 
 // New connects to the metadata database and checks that it can be used.
 // box encrypts stored secrets; main makes it from LEASEGATE_SECRET_KEY.
-func New(ctx context.Context, cfg config.Config, box *secret.Box, log *slog.Logger) (*Service, error) {
+// tel may be nil: then nothing is sent anywhere.
+func New(ctx context.Context, cfg config.Config, box *secret.Box, log *slog.Logger, tel *telemetry.Telemetry) (*Service, error) {
+	if tel == nil {
+		var err error
+		if tel, err = telemetry.New("test"); err != nil {
+			return nil, fmt.Errorf("start telemetry: %w", err)
+		}
+	}
 	client, err := mongo.Connect(options.Client().
 		ApplyURI(cfg.DatabaseURI).
+		SetMonitor(tel.CommandMonitor()).
 		SetTimeout(10 * time.Second)) // default for every operation without its own deadline
 	if err != nil {
 		return nil, fmt.Errorf("connect to metadata database: %w", err)
 	}
 	s := &Service{
-		client:       client,
-		db:           client.Database(cfg.DatabaseName),
-		box:          box,
-		publicURL:    cfg.PublicURL,
-		listen:       cfg.Listen,
-		level:        new(LogLevel),
-		redirectBase: cfg.PublicURL + CallbackPath,
-		providers:    map[string]cachedProvider{},
-		wake:         make(chan struct{}, 1),
-		log:          log,
-		now:          time.Now,
+		client:        client,
+		db:            client.Database(cfg.DatabaseName),
+		box:           box,
+		publicURL:     cfg.PublicURL,
+		listen:        cfg.Listen,
+		tel:           tel,
+		monitorListen: cfg.MonitorListen,
+		level:         new(LogLevel),
+		redirectBase:  cfg.PublicURL + CallbackPath,
+		providers:     map[string]cachedProvider{},
+		wake:          make(chan struct{}, 1),
+		hashing:       make(chan struct{}, hashAtOnce),
+		log:           log,
+		now:           time.Now,
 	}
 	if err := s.checkDatabase(ctx); err != nil {
 		_ = client.Disconnect(ctx) // the check error is the one that matters
@@ -68,8 +86,12 @@ func New(ctx context.Context, cfg config.Config, box *secret.Box, log *slog.Logg
 		return nil, err
 	}
 	log.Info("connected to metadata database", "database", cfg.DatabaseName)
+	tel.UseState(s.state)
 	return s, nil
 }
+
+// Telemetry holds the numbers of this server.
+func (s *Service) Telemetry() *telemetry.Telemetry { return s.tel }
 
 // Close closes the database connections.
 func (s *Service) Close(ctx context.Context) error {

@@ -7,6 +7,8 @@ export type LoginOption = { id: string; name: string }
 export type SetupStatus = {
   completed: boolean
   idps: LoginOption[]
+  /** Shows the email and password form. */
+  password_login: boolean
   /** This + an IdP ID is the redirect URI of that IdP. */
   redirect_base: string
 }

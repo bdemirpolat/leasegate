@@ -71,16 +71,21 @@ func (s *Service) StartAuthenticator(ctx context.Context, actor model.User, in C
 			return NewAuthenticator{}, err
 		}
 	}
+	return s.newAppKey(ctx, actor)
+}
+
+// newAppKey makes a key that is used only after one right code from it.
+func (s *Service) newAppKey(ctx context.Context, user model.User) (NewAuthenticator, error) {
 	key := make([]byte, 20)
 	_, _ = rand.Read(key) // never fails, see crypto/rand
-	_, err = s.db.Collection(model.AuthenticatorCollection).UpdateOne(ctx, bson.D{{Key: "_id", Value: actor.ID}},
-		bson.D{{Key: "$set", Value: bson.D{{Key: "pending_secret", Value: s.box.Seal(key, secret.Authenticator, actor.ID.Hex())}}}},
+	_, err := s.db.Collection(model.AuthenticatorCollection).UpdateOne(ctx, bson.D{{Key: "_id", Value: user.ID}},
+		bson.D{{Key: "$set", Value: bson.D{{Key: "pending_secret", Value: s.box.Seal(key, secret.Authenticator, user.ID.Hex())}}}},
 		options.UpdateOne().SetUpsert(true))
 	if err != nil {
 		return NewAuthenticator{}, fmt.Errorf("save new authenticator key: %w", err)
 	}
 	secret := base32NoPad.EncodeToString(key)
-	return NewAuthenticator{Secret: secret, URI: "otpauth://totp/" + url.PathEscape("leasegate:"+actor.Email) +
+	return NewAuthenticator{Secret: secret, URI: "otpauth://totp/" + url.PathEscape("leasegate:"+user.Email) +
 		"?" + url.Values{"secret": {secret}, "issuer": {"leasegate"}}.Encode()}, nil
 }
 
@@ -135,6 +140,9 @@ func (s *Service) ResetAuthenticator(ctx context.Context, actor model.User, id s
 	user, err := s.userByHex(ctx, id)
 	if err != nil {
 		return err
+	}
+	if user.IDPID == model.LocalIDP {
+		return errUseNewLink // without an app, their password alone would be enough
 	}
 	return s.inTx(ctx, func(ctx context.Context) error {
 		if _, err := s.db.Collection(model.AuthenticatorCollection).DeleteOne(ctx, bson.D{{Key: "_id", Value: user.ID}}); err != nil {

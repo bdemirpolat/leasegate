@@ -22,8 +22,9 @@ export function ClustersPage() {
     >
       <InfoBox>
         leasegate uses the user in your connection string only to create and
-        remove temporary users. Connecting a database gives nobody access: write
-        a policy for that.
+        remove temporary users. MongoDB Atlas allows none, so there leasegate
+        only runs approved queries. Connecting a database gives nobody access:
+        write a policy for that.
       </InfoBox>
       <Loaded query={clusters} empty="No database is connected yet.">
         {(list) => (
@@ -33,6 +34,14 @@ export function ClustersPage() {
                 <td>
                   <strong>{c.name}</strong>
                   {c.no_tls && <Badge>No TLS</Badge>}
+                  {c.kind === 'atlas' && (
+                    <>
+                      {' '}
+                      <Badge muted>
+                        Atlas, {c.can_write ? 'queries only' : 'read queries'}
+                      </Badge>
+                    </>
+                  )}
                   <Muted>{c.id}</Muted>
                 </td>
                 <td>{c.allowed_idps.join(', ')}</td>

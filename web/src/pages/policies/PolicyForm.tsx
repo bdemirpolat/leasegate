@@ -8,13 +8,14 @@ import {
 } from '../../api/groups'
 import {
   accessLabels,
-  agentModeLabels,
+  policyUse,
+  policyUseLabels,
   useSavePolicy,
   type Access,
-  type AgentMode,
   type Policy,
   type PolicyStep,
   type SavePolicyInput,
+  type PolicyUse,
 } from '../../api/policies'
 import { Alert } from '../../components/Alert'
 import { Button } from '../../components/Button'
@@ -32,7 +33,11 @@ type Props = {
   onClose: () => void
 }
 
-const emptyStep: PolicyStep = { approvers: [], require_code: false }
+const emptyStep: PolicyStep = {
+  approvers: [],
+  require_code: false,
+  allow_agents: false,
+}
 const noGroups =
   'No groups yet. A group appears after a member has logged in once.'
 
@@ -48,8 +53,17 @@ export function PolicyForm({ policy, clusters, onClose }: Props) {
   const [access, setAccess] = useState<Access>(policy?.access ?? 'read')
   const [minutes, setMinutes] = useState(String(policy?.max_minutes ?? 60))
   const [steps, setSteps] = useState(policy?.steps ?? [emptyStep])
-  const [agents, setAgents] = useState<AgentMode>(policy?.agents ?? '')
+  const [chosenUse, setUse] = useState<PolicyUse>(
+    policy ? policyUse(policy) : '',
+  )
   const cluster = clusters.find((c) => c.id === clusterID)
+  const atlas = cluster?.kind === 'atlas'
+  const uses: PolicyUse[] = atlas
+    ? ['queries', 'query']
+    : ['', 'queries', 'credential', 'query']
+  const use = uses.includes(chosenUse) ? chosenUse : 'queries'
+  const queries = use === 'queries'
+  const agents = use === 'queries' ? '' : use
   const groupLabel = useGroupLabel()
   const options = groupOptions(
     groups.data,
@@ -67,9 +81,11 @@ export function PolicyForm({ policy, clusters, onClose }: Props) {
     requesters,
     resources: resources.split(/\s+/).filter(Boolean),
     access,
-    max_minutes: Number(minutes),
+    // One query has no time to choose.
+    max_minutes: queries ? 1 : Number(minutes),
     steps,
     agents,
+    queries,
   }
 
   return (
@@ -119,17 +135,21 @@ export function PolicyForm({ policy, clusters, onClose }: Props) {
             </Field>
             <Field
               label="Used by"
-              hint="Agents never get access from a policy for people."
+              hint={
+                atlas
+                  ? 'Atlas gives no temporary users, so only queries work here.'
+                  : 'Agents never get access from a policy for people.'
+              }
             >
               {(control) => (
                 <select
                   {...control}
-                  value={agents}
-                  onChange={(e) => setAgents(e.target.value as AgentMode)}
+                  value={use}
+                  onChange={(e) => setUse(e.target.value as PolicyUse)}
                 >
-                  {Object.entries(agentModeLabels).map(([value, label]) => (
+                  {uses.map((value) => (
                     <option key={value} value={value}>
-                      {label}
+                      {policyUseLabels[value]}
                     </option>
                   ))}
                 </select>
@@ -170,23 +190,30 @@ export function PolicyForm({ policy, clusters, onClose }: Props) {
                     }
                   >
                     <option value="read">{accessLabels.read}</option>
-                    <option value="write">{accessLabels.write}</option>
+                    <option
+                      value="write"
+                      disabled={cluster && !cluster.can_write}
+                    >
+                      {accessLabels.write}
+                    </option>
                   </select>
                 )}
               </Field>
-              <Field label="Longest time in minutes">
-                {(control) => (
-                  <input
-                    {...control}
-                    type="number"
-                    value={minutes}
-                    onChange={(e) => setMinutes(e.target.value)}
-                    min={1}
-                    max={1440}
-                    required
-                  />
-                )}
-              </Field>
+              {!queries && (
+                <Field label="Longest time in minutes">
+                  {(control) => (
+                    <input
+                      {...control}
+                      type="number"
+                      value={minutes}
+                      onChange={(e) => setMinutes(e.target.value)}
+                      min={1}
+                      max={1440}
+                      required
+                    />
+                  )}
+                </Field>
+              )}
             </div>
             {steps.map((step, i) => (
               <div key={i} className={styles.step}>
@@ -201,7 +228,14 @@ export function PolicyForm({ policy, clusters, onClose }: Props) {
                 <Checkbox
                   label="Ask for a 6-digit code"
                   checked={step.require_code}
+                  disabled={step.allow_agents}
                   onChange={(require_code) => changeStep(i, { require_code })}
+                />
+                <Checkbox
+                  label="Let the approvers’ agents approve (no code then)"
+                  checked={step.allow_agents}
+                  disabled={step.require_code}
+                  onChange={(allow_agents) => changeStep(i, { allow_agents })}
                 />
                 {steps.length > 1 && (
                   <Button

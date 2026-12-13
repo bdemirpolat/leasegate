@@ -1,7 +1,7 @@
 import { Link, useSearchParams } from 'react-router'
 import { accessLabels } from '../../api/policies'
 import {
-  requesterName,
+  personName,
   useRequests,
   type AccessRequest,
   type RequestView,
@@ -68,10 +68,12 @@ function Row({ request: r }: { request: AccessRequest }) {
       <td>
         <strong>{r.cluster_name}</strong>
         <Muted>
-          {accessLabels[r.access]} · {r.resources.join(', ')} · {r.minutes} min
+          {r.query ? `One ${r.query.operation}` : accessLabels[r.access]} ·{' '}
+          {r.resources.join(', ')}
+          {!r.query && ` · ${r.minutes} min`}
         </Muted>
       </td>
-      <td>{requesterName(r)}</td>
+      <td>{personName(r.requester)}</td>
       <td>
         <StatusBadge status={r.status} />
         {r.status === 'active' && r.expires_at && (
@@ -86,7 +88,7 @@ function Row({ request: r }: { request: AccessRequest }) {
       <td className={styles.open}>
         <Link
           to={`/requests/${r.id}`}
-          aria-label={`Open request for ${r.cluster_name} by ${requesterName(r)}`}
+          aria-label={`Open request for ${r.cluster_name} by ${personName(r.requester)}`}
         >
           Open
         </Link>

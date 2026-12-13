@@ -25,9 +25,11 @@ const (
 	SMTPPassword  Kind = "smtp-password"
 	// ServiceAccount is the Google key file for group sync.
 	ServiceAccount Kind = "google-service-account"
+	// OTelHeaders are the headers sent to the OpenTelemetry collector.
+	OTelHeaders Kind = "otel-headers"
 )
 
-var kinds = []Kind{ClusterURI, IDPSecret, Authenticator, Cookie, SMTPPassword, ServiceAccount}
+var kinds = []Kind{ClusterURI, IDPSecret, Authenticator, Cookie, SMTPPassword, ServiceAccount, OTelHeaders}
 
 // ErrInvalid means a value was not made by Seal with the same key, kind and
 // id, or was changed.

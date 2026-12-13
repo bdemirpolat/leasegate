@@ -7,6 +7,8 @@ export type Agent = {
   name: string
   created_at: string
   expires_at: string
+  /** May approve where its owner may and the policy step allows agents. */
+  approves: boolean
 }
 
 /** A new key. The server sends the token once. */
@@ -22,8 +24,8 @@ export function useAgents() {
 }
 
 export function useCreateAgent() {
-  return useChange((name: string) =>
-    api.post<NewAgent>('/api/me/agents', { name }),
+  return useChange((input: { name: string; approves: boolean }) =>
+    api.post<NewAgent>('/api/me/agents', input),
   )
 }
 

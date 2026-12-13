@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { accessLabels } from '../../api/policies'
 import {
-  requesterName,
+  personName,
   useApproveRequest,
   type AccessRequest,
 } from '../../api/requests'
@@ -10,6 +10,7 @@ import { Button } from '../../components/Button'
 import { CodeField } from '../../components/CodeField'
 import { Dialog } from '../../components/Dialog'
 import { Form, FormButtons } from '../../components/Form'
+import { QueryText } from './QueryText'
 
 type Props = { request: AccessRequest; onClose: () => void }
 
@@ -28,13 +29,25 @@ export function ApproveDialog({ request: r, onClose }: Props) {
           })
         }
       >
-        <p>
-          <strong>{requesterName(r)}</strong> gets{' '}
-          <strong>{accessLabels[r.access].toLowerCase()}</strong> access to{' '}
-          <strong>{r.resources.join(', ')}</strong> on{' '}
-          <strong>{r.cluster_name}</strong> for{' '}
-          <strong>{r.minutes} minutes</strong>.
-        </p>
+        {r.query ? (
+          <>
+            <p>
+              <strong>{personName(r.requester)}</strong> may run this{' '}
+              <strong>{r.query.operation}</strong> on{' '}
+              <strong>{r.resources.join(', ')}</strong> on{' '}
+              <strong>{r.cluster_name}</strong>, once. Only they see the result.
+            </p>
+            <QueryText text={r.query.text} />
+          </>
+        ) : (
+          <p>
+            <strong>{personName(r.requester)}</strong> gets{' '}
+            <strong>{accessLabels[r.access].toLowerCase()}</strong> access to{' '}
+            <strong>{r.resources.join(', ')}</strong> on{' '}
+            <strong>{r.cluster_name}</strong> for{' '}
+            <strong>{r.minutes} minutes</strong>.
+          </p>
+        )}
         {needsCode && (
           <CodeField
             value={code}

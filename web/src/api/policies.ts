@@ -9,16 +9,15 @@ export const accessLabels: Record<Access, string> = {
   write: 'Read and write',
 }
 
-export type PolicyStep = { approvers: string[]; require_code: boolean }
+/** A step asks for a code or lets agents approve, never both. */
+export type PolicyStep = {
+  approvers: string[]
+  require_code: boolean
+  allow_agents: boolean
+}
 
 /** Who uses a policy: '' is people, the others are agents. */
 export type AgentMode = '' | 'credential' | 'query'
-
-export const agentModeLabels: Record<AgentMode, string> = {
-  '': 'People',
-  credential: 'Agents, with a temporary user',
-  query: 'Agents, queries through leasegate',
-}
 
 export type SavePolicyInput = {
   cluster_id: string
@@ -29,6 +28,22 @@ export type SavePolicyInput = {
   max_minutes: number
   steps: PolicyStep[]
   agents?: AgentMode
+  /** People only: one approved query at a time, and no temporary user. */
+  queries?: boolean
+}
+
+/** What the "Used by" list of a policy holds. */
+export type PolicyUse = AgentMode | 'queries'
+
+export const policyUseLabels: Record<PolicyUse, string> = {
+  '': 'People, with a temporary user',
+  queries: 'People, one approved query at a time',
+  credential: 'Agents, with a temporary user',
+  query: 'Agents, queries through leasegate',
+}
+
+export function policyUse(p: SavePolicyInput): PolicyUse {
+  return p.queries ? 'queries' : (p.agents ?? '')
 }
 
 export type Policy = SavePolicyInput & {

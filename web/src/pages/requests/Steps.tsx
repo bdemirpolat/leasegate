@@ -1,5 +1,5 @@
 import { useGroupLabel } from '../../api/groups'
-import type { AccessRequest } from '../../api/requests'
+import { personName, type AccessRequest } from '../../api/requests'
 import { Badge } from '../../components/Badge'
 import { Muted } from '../../components/Muted'
 import { TimeAgo } from '../../components/Time'
@@ -18,11 +18,12 @@ export function Steps({ request: r }: { request: AccessRequest }) {
           <li key={i}>
             <strong>{step.approvers.map(groupLabel).join(' or ')}</strong>
             {step.require_code && <Badge muted>6-digit code</Badge>}
+            {step.allow_agents && <Badge muted>Agents may approve</Badge>}
             <Muted>
               {approval ? (
                 <>
-                  Approved by {approval.by.email} ({approval.by.idp_id}),{' '}
-                  <TimeAgo iso={approval.time} />
+                  Approved by {personName(approval.by)} ({approval.by.idp_id}
+                  ), <TimeAgo iso={approval.time} />
                   {approval.code_checked && ', code checked'}
                 </>
               ) : current ? (
