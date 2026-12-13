@@ -125,9 +125,9 @@ func (s *Service) SavePolicy(ctx context.Context, actor model.User, id string, i
 	if in.Queries && in.Agents != "" {
 		return errQueriesForPeople
 	}
-	if cluster.Kind == model.ClusterAtlas {
+	if cluster.Limited() {
 		if !in.Queries && in.Agents != model.AgentQuery {
-			return errAtlasQueriesOnly
+			return errQueriesOnly
 		}
 		if in.Access == model.AccessWrite && cluster.WriteURI == nil {
 			return errNoWriteUser

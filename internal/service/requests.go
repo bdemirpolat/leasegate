@@ -184,7 +184,7 @@ func (s *Service) CreateRequest(ctx context.Context, actor model.User, in Create
 		return Request{}, err
 	}
 	// Refused now, so nobody approves a query that can never run.
-	if exact != nil && v.clusters[policy.ClusterID].Kind == model.ClusterAtlas {
+	if exact != nil && v.clusters[policy.ClusterID].Limited() {
 		if err := target.Check(in.Resources, query); err != nil {
 			return Request{}, &Error{Status: http.StatusBadRequest, Code: "query_not_allowed", Message: err.Error()}
 		}

@@ -41,7 +41,7 @@ type Grant struct {
 type Cluster struct {
 	uri    string
 	client *mongo.Client
-	// Writer is the write user of an Atlas cluster, or nil.
+	// Writer is the write user of a cluster without temporary users, or nil.
 	Writer *Cluster
 }
 
@@ -411,18 +411,24 @@ func isAuthError(err error) bool {
 	return strings.Contains(err.Error(), "AuthenticationFailed") // the driver has no typed error for this
 }
 
-// Actions that a stored user of an Atlas cluster must not have.
+// Actions that a stored user of a cluster without temporary users must not have.
 var (
-	adminActions = []string{"anyAction", "applyOps", "createRole", "createUser", "dropDatabase", "dropRole", "dropUser",
+	adminActions = []string{"anyAction", "applyOps", "changePassword", "createRole", "createUser", "dropDatabase", "dropRole", "dropUser",
 		"grantRole", "impersonate", "killop", "revokeRole", "shutdown", "updateRole", "updateUser"}
 	writeActions = []string{"convertToCapped", "createCollection", "createIndex", "dropCollection", "dropIndex",
 		"insert", "remove", "renameCollectionSameDB", "update"}
 )
 
-// CheckLimited proves that the stored users of an Atlas cluster can log in and
-// are not stronger than leasegate needs: the read user cannot change anything,
-// and neither is an administrator.
+// CheckLimited proves that the stored users of a cluster without temporary users
+// can log in and are not stronger than leasegate needs: the read user cannot
+// change anything, and neither is an administrator.
 func (c *Cluster) CheckLimited(ctx context.Context) (steps []Step, ok bool) {
+	// Without access control the rights of a user limit nothing.
+	const accessControl = "Access control is on"
+	if err := c.checkAccessControl(ctx); err != nil {
+		return []Step{{Name: accessControl, Error: err.Error()}}, false
+	}
+	steps = append(steps, Step{Name: accessControl})
 	users := []struct {
 		name  string
 		conn  *Cluster
@@ -439,6 +445,21 @@ func (c *Cluster) CheckLimited(ctx context.Context) (steps []Step, ok bool) {
 		steps = append(steps, Step{Name: u.name})
 	}
 	return steps, true
+}
+
+// checkAccessControl fails when the server answers without any login.
+func (c *Cluster) checkAccessControl(ctx context.Context) error {
+	opts := clientOptions(c.uri)
+	opts.Auth = nil
+	client, err := mongo.Connect(opts)
+	if err != nil {
+		return safe(err)
+	}
+	defer client.Disconnect(ctx) //nolint:errcheck // only frees local resources
+	if client.Database(authDB).RunCommand(ctx, bson.D{{Key: "listDatabases", Value: 1}}).Err() == nil {
+		return errors.New("the database answers without a login; turn access control on")
+	}
+	return nil
 }
 
 func (c *Cluster) checkActions(ctx context.Context, write bool) error {

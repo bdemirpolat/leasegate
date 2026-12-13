@@ -57,8 +57,8 @@ export function PolicyForm({ policy, clusters, onClose }: Props) {
     policy ? policyUse(policy) : '',
   )
   const cluster = clusters.find((c) => c.id === clusterID)
-  const atlas = cluster?.kind === 'atlas'
-  const uses: PolicyUse[] = atlas
+  const limited = cluster?.queries_only ?? false
+  const uses: PolicyUse[] = limited
     ? ['queries', 'query']
     : ['', 'queries', 'credential', 'query']
   const use = uses.includes(chosenUse) ? chosenUse : 'queries'
@@ -136,8 +136,8 @@ export function PolicyForm({ policy, clusters, onClose }: Props) {
             <Field
               label="Used by"
               hint={
-                atlas
-                  ? 'Atlas gives no temporary users, so only queries work here.'
+                limited
+                  ? 'This database gives no temporary users, so only queries work here.'
                   : 'Agents never get access from a policy for people.'
               }
             >

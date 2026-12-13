@@ -10,7 +10,7 @@ import {
 import { useIdPs } from '../../api/idps'
 import { Alert } from '../../components/Alert'
 import { Button } from '../../components/Button'
-import { Checkbox, Choices } from '../../components/Choices'
+import { Checkbox, Choices, Radios } from '../../components/Choices'
 import { Dialog } from '../../components/Dialog'
 import { Field } from '../../components/Field'
 import { Form, FormButtons } from '../../components/Form'
@@ -33,6 +33,9 @@ export function ClusterForm({ cluster, onClose }: Props) {
   const [id, setID] = useState(cluster?.id ?? '')
   const [kind, setKind] = useState(cluster?.kind)
   const atlas = kind === 'atlas'
+  const [queriesOnly, setQueriesOnly] = useState(cluster?.queries_only ?? false)
+  // Atlas allows no new users, so it is always queries only.
+  const limited = atlas || queriesOnly
   const [uri, setURI] = useState('')
   const [writeURI, setWriteURI] = useState('')
   const [allowed, setAllowed] = useState(cluster?.allowed_idps ?? [])
@@ -55,13 +58,14 @@ export function ClusterForm({ cluster, onClose }: Props) {
         name: name.trim(),
         uri: uri.trim(),
         kind,
-        write_uri: atlas && writeURI.trim() ? writeURI.trim() : undefined,
+        queries_only: limited,
+        write_uri: limited && writeURI.trim() ? writeURI.trim() : undefined,
         allowed_idps: allowed,
         // Groups of an identity provider that was unchecked are dropped.
         managers: managers.filter((m) =>
           managerOptions.some((o) => o.value === m),
         ),
-        keep_password: atlas || !ownPassword,
+        keep_password: limited || !ownPassword,
         allow_no_tls: allowNoTLS,
       },
       {
@@ -97,7 +101,7 @@ export function ClusterForm({ cluster, onClose }: Props) {
             hint={
               atlas
                 ? 'Atlas allows no new users over a connection. People and agents send queries, others approve them, and leasegate runs them. Nobody gets a temporary user or password.'
-                : 'leasegate makes temporary users, and can also run approved queries.'
+                : undefined
             }
           >
             {(control) => (
@@ -114,12 +118,50 @@ export function ClusterForm({ cluster, onClose }: Props) {
             )}
           </Field>
         )}
+        {adding && !atlas && (
+          <Radios
+            label="What may leasegate do with this database?"
+            value={queriesOnly ? 'queries' : 'users'}
+            onChange={(value) => setQueriesOnly(value === 'queries')}
+            options={[
+              {
+                value: 'users',
+                label: 'Temporary users and queries (needs an admin user)',
+                description: (
+                  <>
+                    People and agents can ask for a temporary MongoDB user that
+                    reaches only the approved collections and is removed when
+                    the time ends. Approved queries work too.{' '}
+                    <strong>Risk:</strong> your user may create users and roles,
+                    so it can give itself any right. Whoever gets it controls
+                    this database.
+                  </>
+                ),
+              },
+              {
+                value: 'queries',
+                label: 'Queries only (no admin user)',
+                description: (
+                  <>
+                    You give a user that can only read and, if you like, one
+                    that can write. People and agents send queries, others
+                    approve them, and leasegate runs them. Nobody gets a
+                    temporary user or password. <strong>Note:</strong> MongoDB
+                    then does not keep a query inside the approved collections,
+                    only leasegate does.
+                  </>
+                ),
+              },
+            ]}
+            hint="You cannot change this later."
+          />
+        )}
         <Field
-          label={atlas ? 'Read connection string' : 'Connection string'}
+          label={limited ? 'Read connection string' : 'Connection string'}
           hint={
             !adding
               ? 'Leave empty to keep the current one.'
-              : atlas
+              : limited
                 ? 'A database user that can only read. Never an admin user. Stored encrypted.'
                 : 'With a user that may create and remove users and roles. Stored encrypted.'
           }
@@ -141,7 +183,7 @@ export function ClusterForm({ cluster, onClose }: Props) {
             />
           )}
         </Field>
-        {atlas && (
+        {limited && (
           <Field
             label="Write connection string (optional)"
             hint={
@@ -156,7 +198,11 @@ export function ClusterForm({ cluster, onClose }: Props) {
                 type="password"
                 value={writeURI}
                 onChange={(e) => setWriteURI(e.target.value)}
-                placeholder="mongodb+srv://user:password@cluster.example.mongodb.net/"
+                placeholder={
+                  atlas
+                    ? 'mongodb+srv://user:password@cluster.example.mongodb.net/'
+                    : 'mongodb://user:password@host:27017/'
+                }
                 required={false}
                 maxLength={2000}
                 autoComplete="new-password"
@@ -164,7 +210,7 @@ export function ClusterForm({ cluster, onClose }: Props) {
             )}
           </Field>
         )}
-        {!atlas && (adding || uri !== '') && (
+        {!limited && (adding || uri !== '') && (
           <div>
             <Checkbox
               label="Change this password to a random one (recommended)"

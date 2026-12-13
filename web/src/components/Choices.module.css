@@ -38,6 +38,19 @@
   accent-color: var(--color-brand);
 }
 
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-3);
+  border: var(--border);
+  border-radius: var(--radius);
+}
+
+.card:has(input:checked) {
+  border-color: var(--color-brand);
+}
+
 .hint {
   color: var(--color-text-muted);
   font-size: var(--text-xs);

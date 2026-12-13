@@ -30,6 +30,9 @@ reason, an approval, an end time and a line in the audit log.
 4. When the time is over, leasegate removes the user and stops its running
    queries. Open connections stop working too.
 
+Temporary users need an admin user on the database. You do not have to give
+one: see [With or without an admin user](#with-or-without-an-admin-user).
+
 A policy can also be for **one query at a time**: the developer writes the
 exact query, and the approvers see it and approve. After the last approval
 leasegate runs it, once. Only the developer sees what MongoDB returned, or its
@@ -38,27 +41,45 @@ error. Nobody gets a password.
 That result is kept encrypted for a short time (30 minutes, an admin can change
 it), then deleted.
 
-## MongoDB Atlas
+## With or without an admin user
 
-Atlas does not allow creating users over a database connection, so leasegate
-cannot make temporary users there. **It runs queries only.**
+You choose this for each database when you add it. It cannot be changed later.
 
-| On an Atlas database | |
-|---|---|
-| One approved query (people) | Yes |
-| Agents: queries through leasegate, approving agents | Yes |
-| Temporary user and password (people or agents) | No |
+| | With an admin user | Queries only (no admin user) |
+|---|---|---|
+| Temporary user and password (people or agents) | Yes | No |
+| One approved query (people) | Yes | Yes |
+| Agents: queries through leasegate, approving agents | Yes | Yes |
+| What you give leasegate | A user that can create and remove users | A user that can only read, and one that can write if you want writes |
+| Who keeps a query inside the approved collections | MongoDB | leasegate |
 
-You make the users in Atlas yourself and give leasegate their connection
-strings: one user that can only read, and, if you want writes, a second one
-that can read and write. leasegate refuses a user that can manage users or
-the database (and a read user that can write).
+**With an admin user**, developers and agents can ask for a temporary user, and
+leasegate creates and removes it. This is a strong right: the admin user can
+create users with any right. Whoever takes over leasegate controls that
+database.
+
+**Queries only** is for teams that do not want to give that right. Read and
+write queries still run after the same approval steps. You make the users
+yourself and give leasegate their connection strings, for example:
+
+```js
+const admin = db.getSiblingDB("admin");
+admin.createUser({ user: "leasegate_read", pwd: passwordPrompt(), roles: [{ role: "read", db: "shop" }] });
+// Only if you want writes:
+admin.createUser({ user: "leasegate_write", pwd: passwordPrompt(), roles: [{ role: "readWrite", db: "shop" }] });
+```
+
+leasegate refuses a user that can manage users or the database, a read user
+that can write, and a server that answers without a login.
 
 The limit to the approved collections is different here. MongoDB enforces only
 read or write. **leasegate itself** keeps a query inside the collections: it
 allows only aggregation stages that stay in one collection (no `$lookup`,
 `$unionWith`, `$graphLookup`, `$out`, `$merge`) and no server-side JavaScript.
 Give the two users access only to the databases people may ask for.
+
+**MongoDB Atlas is always queries only**, because Atlas does not allow creating
+users over a database connection. Make the two users in Atlas.
 
 Tested with a self-hosted MongoDB and limited users. **Not yet tested on a real
 Atlas cluster.**
@@ -131,6 +152,8 @@ Good to know:
   one has its own allowed login providers and managers.
 - **Temporary users:** exactly the approved collections and actions. They can
   be ended early, and they end when the person loses the right.
+- **Queries only:** for a database where you give no admin user. Approved read
+  and write queries, no temporary users.
 - **Notifications:** in the app and by email.
 - **Audit log:** every login, change, approval, temporary user and agent query.
 - **For operators:** health checks, JSON logs, debug mode from the web app, a
@@ -159,8 +182,8 @@ Good to know:
 
 **Protect leasegate like a database administrator.** The admin user you give
 it cannot read data by itself, but it can create users and give them any
-right. On Atlas, the users you give it can read, and write if you add a write
-user.
+right. For a database you add as queries only, and on Atlas, the users you
+give it can read, and write if you add a write user.
 
 CI checks the Go and npm packages for known vulnerabilities on every change
 and once a week, and Dependabot proposes updates. To report a problem, see
@@ -177,6 +200,9 @@ The design and its reasons are in [docs/design.md](docs/design.md).
 - A public `https` address. `http` works only on `localhost`.
 
 ### The admin user of a managed database
+
+Only needed for temporary users (see
+[With or without an admin user](#with-or-without-an-admin-user)).
 
 Create it in `mongosh`, as an administrator, with your own password:
 

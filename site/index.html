@@ -139,10 +139,27 @@
           developer sees the result. It is deleted after a short time.
         </p>
         <p>
-          On MongoDB Atlas, leasegate runs queries only: one approved query for
-          people, and query mode for agents. It gives no temporary users there.
+          MongoDB Atlas is always queries only: it gives no temporary users.
           Not yet tested on a real Atlas cluster.
         </p>
+      </section>
+
+      <section class="wrap">
+        <h2>With or without an admin user</h2>
+        <p>You choose this for each database when you add it.</p>
+        <ul class="list">
+          <li>
+            <strong>With an admin user:</strong> developers and agents can ask
+            for a temporary user, and leasegate creates and removes it. This is
+            a strong right: that user can create users with any right.
+          </li>
+          <li>
+            <strong>Queries only:</strong> no admin user and no temporary users.
+            Approved read and write queries still run, with users you make.
+            Here leasegate, not MongoDB, keeps a query inside the approved
+            collections.
+          </li>
+        </ul>
       </section>
 
       <section class="wrap" id="security">
@@ -153,7 +170,7 @@
           <li>TLS to your databases, unless an admin turns it off.</li>
           <li>Logs hold no passwords, tokens or connection strings.</li>
           <li>
-            The admin user you give it cannot read data by itself, but it can
+            An admin user you give it cannot read data by itself, but it can
             create users with any right. Protect leasegate like a database
             administrator.
           </li>

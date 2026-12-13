@@ -75,7 +75,7 @@ func (c *Cluster) Run(ctx context.Context, username, password string, q Query) (
 }
 
 // RunLimited runs a query with the stored user of a cluster where no temporary
-// user can be made (Atlas). MongoDB still allows only reading, or with write
+// user can be made (queries only, always on Atlas). MongoDB still allows only reading, or with write
 // only what the write user may. The limit to the approved collections is ours:
 // see check.
 func (c *Cluster) RunLimited(ctx context.Context, write bool, resources []string, q Query) (Result, error) {

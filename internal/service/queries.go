@@ -305,13 +305,14 @@ func savedQuery(operation, database, collection, text string) (target.Query, err
 }
 
 // runFor runs one query with the rights of the request: as a temporary user,
-// or on Atlas with a stored user and our own limit to the collections.
+// or, without temporary users, with a stored user and our own limit to the
+// collections.
 func (s *Service) runFor(ctx context.Context, req model.Request, query target.Query, write bool) (res target.Result, err error) {
 	cluster, err := findOne[model.Cluster](ctx, s.db.Collection(model.ClusterCollection), req.ClusterID)
 	if err != nil {
 		return target.Result{}, err
 	}
-	if cluster.Kind != model.ClusterAtlas {
+	if !cluster.Limited() {
 		return s.runAsTemporaryUser(ctx, req, query, write)
 	}
 	// A revoke before this moment wins, as with a temporary user.

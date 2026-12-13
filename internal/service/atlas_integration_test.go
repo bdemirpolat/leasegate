@@ -17,8 +17,9 @@ import (
 	"github.com/bdemirpolat/leasegate/internal/model"
 )
 
-// TestAtlasQueries is a cluster without temporary users. The test MongoDB
-// stands in for Atlas, with a user of the role read and one of readWrite.
+// TestAtlasQueries is a cluster without temporary users: Atlas, or a
+// self-hosted one without an admin user. The test MongoDB stands in for both,
+// with a user of the role read and one of readWrite.
 func TestAtlasQueries(t *testing.T) {
 	c := newCompany(t)
 	ctx := t.Context()
@@ -48,7 +49,7 @@ func TestAtlasQueries(t *testing.T) {
 	// A user that is too strong is refused: the admin, or a writer as reader.
 	for _, uri := range []string{os.Getenv("LEASEGATE_TEST_URI"), writer} {
 		res, err := add("atlas", uri, "")
-		if err != nil || res.Saved || !strings.Contains(res.Steps[0].Error, "too many rights") {
+		if err != nil || res.Saved || !strings.Contains(res.Steps[len(res.Steps)-1].Error, "too many rights") {
 			t.Fatalf("AddCluster() = %+v, %v; want refused", res, err)
 		}
 	}
@@ -58,16 +59,44 @@ func TestAtlasQueries(t *testing.T) {
 		}
 	}
 
+	// Self-hosted, with the same two users and no admin user.
+	limited := func(uri string, queriesOnly bool) SaveClusterInput {
+		return SaveClusterInput{Name: "limited", URI: uri, WriteURI: writer, QueriesOnly: queriesOnly, AllowedIDPs: []string{"acme"}}
+	}
+	added, err := c.AddCluster(ctx, c.admin, AddClusterInput{ID: "limited", SaveClusterInput: limited(reader, true)})
+	c.want(err, nil)
+	if !added.Saved || len(added.Steps) != 3 { // access control, read user, write user: no password change
+		t.Fatalf("AddCluster(limited) = %+v", added)
+	}
+	admin := limited(os.Getenv("LEASEGATE_TEST_URI"), true)
+	admin.WriteURI = ""
+	if res, err := c.UpdateCluster(ctx, c.admin, "limited", admin); err != nil || res.Saved {
+		t.Fatalf("UpdateCluster(admin user) = %+v, %v; want refused", res, err)
+	}
+	_, err = c.UpdateCluster(ctx, c.admin, "limited", limited("", false))
+	c.want(err, errClusterKind)
+	list, err := c.ListClusters(ctx, c.admin)
+	c.want(err, nil)
+	for _, cl := range list {
+		if want := cl.ID == "atlas" || cl.ID == "readonly" || cl.ID == "limited"; cl.QueriesOnly != want {
+			t.Fatalf("ListClusters(): %s queries_only = %v", cl.ID, cl.QueriesOnly)
+		}
+	}
+
 	coupons := c.data.Name() + ".coupons"
 	p := c.policy
 	p.ClusterID, p.Name, p.Access, p.Steps = "atlas", "atlas queries", model.AccessWrite, p.Steps[:1]
-	c.want(c.SavePolicy(ctx, c.admin, "", p), errAtlasQueriesOnly)
+	c.want(c.SavePolicy(ctx, c.admin, "", p), errQueriesOnly)
 	p.Agents = model.AgentCredential
-	c.want(c.SavePolicy(ctx, c.admin, "", p), errAtlasQueriesOnly)
+	c.want(c.SavePolicy(ctx, c.admin, "", p), errQueriesOnly)
+	p.Agents, p.ClusterID = "", "limited"
+	c.want(c.SavePolicy(ctx, c.admin, "", p), errQueriesOnly)
 	p.Agents, p.Queries, p.ClusterID = "", true, "readonly"
 	c.want(c.SavePolicy(ctx, c.admin, "", p), errNoWriteUser)
 	p.ClusterID = "atlas"
 	people := c.newPolicy(p)
+	p.ClusterID, p.Name = "limited", "limited queries"
+	noAdmin := c.newPolicy(p)
 
 	ask := func(policyID, operation, collection, args string) (Request, error) {
 		t.Helper()
@@ -76,7 +105,7 @@ func TestAtlasQueries(t *testing.T) {
 		q.Operation, q.Database, q.Collection = operation, c.data.Name(), collection
 		return c.CreateRequest(ctx, c.dev, CreateRequestInput{PolicyID: policyID, Reason: "bug", Query: &q})
 	}
-	_, err := ask(people, "find", "customers", `{}`)
+	_, err = ask(people, "find", "customers", `{}`)
 	c.want(err, errOutsidePolicy)
 	var refused *Error
 	if _, err := ask(people, "aggregate", "coupons", `{"pipeline":[{"$lookup":{"from":"customers","as":"x","pipeline":[]}}]}`); !errors.As(err, &refused) || refused.Code != "query_not_allowed" {
@@ -107,6 +136,9 @@ func TestAtlasQueries(t *testing.T) {
 		res, err := c.GetResult(ctx, c.dev, req.ID)
 		c.want(err, nil)
 		return req.ID, res
+	}
+	if _, res := run(noAdmin, "find", `{}`); res.Error != "" || res.Result == nil || len(res.Result.Documents) != 1 {
+		t.Fatalf("find without an admin user = %+v", res)
 	}
 	id, res := run(people, "find", `{}`)
 	if res.Error != "" || res.Result == nil || len(res.Result.Documents) != 1 {

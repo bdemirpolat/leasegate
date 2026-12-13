@@ -23,8 +23,8 @@ need it, other people approve it, and the access ends by itself.
   - **Query**: one exact query is approved, and leasegate runs it after the
     last approval. Only the requester sees the result, for a short time.
 - Everything is written to an audit log.
-- Works with self-hosted MongoDB, and with MongoDB Atlas for queries only
-  (4.2).
+- Works with self-hosted MongoDB and MongoDB Atlas. A company that does not
+  want to give an admin user, and every Atlas cluster, gets queries only (4.2).
 
 ## 2. Non-goals
 
@@ -159,8 +159,14 @@ Rules that are always true, in every policy:
 
 ### 4.2 Adding a cluster and checking the admin user
 
-The company gives leasegate one admin MongoDB user per cluster. Before we save
-it, we check that it can really do everything we need. We do not only read its
+The admin who adds a cluster chooses what leasegate may do with it: **temporary
+users and queries**, which needs an admin user, or **queries only**, which does
+not. The form says the risk of the first (that user can create users with any
+right) and what the second one loses. The choice cannot change later, like the
+kind: policies and grants depend on it.
+
+**With an admin user**, the company gives leasegate one admin MongoDB user per
+cluster. Before we save it, we check that it can really do everything we need. We do not only read its
 privileges. We **do the real steps** on a test user and clean up after:
 
 1. Connect and run `ping`.
@@ -180,18 +186,21 @@ port or user name (9.1). The cluster
 is saved only if all steps pass. The docs give the smallest MongoDB role the
 admin user needs (section 12), so companies do not have to give `root`.
 
-**Atlas is different.** On Atlas, `createUser`, `dropUser`, `createRole`,
-`dropRole`, `grantRolesToUser`, `revokeRolesFromUser` and `updateUser` cannot
-be used from a database connection. Atlas rolls back user changes made any
-other way than the Atlas UI, CLI or Admin API.
+**Queries only** (`queries_only`), for a company that does not want to give
+that right. A cluster of kind `atlas` is always like this: on Atlas,
+`createUser`, `dropUser`, `createRole`, `dropRole`, `grantRolesToUser`,
+`revokeRolesFromUser` and `updateUser` cannot be used from a database
+connection. Atlas rolls back user changes made any other way than the Atlas UI,
+CLI or Admin API.
 
-**Now: queries only.** A cluster of kind `atlas` gets no temporary users. The
-admin makes the users in Atlas and gives leasegate a connection string of a
-read user and, optionally, of a write user. Never an admin user: the check
-(`connectionStatus` with privileges) refuses a read user that can write and
-any user that can manage users, roles or databases. Passwords are not changed
-(Atlas does not allow it over a connection). The two strings must name the
-same servers.
+Such a cluster gets no temporary users. The admin makes the users and gives
+leasegate a connection string of a read user and, optionally, of a write user.
+Never an admin user. The check first connects without a login and refuses a
+server that answers, because then the rights of a user limit nothing. Then it
+reads the privileges (`connectionStatus`) and refuses a read user that can write
+and any user that can manage users, roles or databases. Passwords are not
+changed (the user belongs to the company, and Atlas does not allow it over a
+connection). The two strings must name the same servers.
 
 What runs there: one approved query of a person (4.4) and agents in query mode
 (4.7). Policies with temporary users are refused, and write policies need the
@@ -264,9 +273,9 @@ A policy for people can be for one query at a time (`queries`).
    again first, and does not run a query that waited more than 24 hours (no
    server was up). The request is active before the query starts, so two
    servers, or a server that stops in between, never run it twice.
-4. On a self-hosted cluster it runs as a temporary user with the requested
-   rights, dropped right after, so MongoDB itself enforces the limits. On
-   Atlas it runs with the stored limited user (4.2).
+4. With an admin user it runs as a temporary user with the requested rights,
+   dropped right after, so MongoDB itself enforces the limits. On a queries
+   only cluster it runs with the stored limited user (4.2).
 5. Only the requester sees what came back: the documents or the count, or the
    error of MongoDB. Approvers and admins do not. A read returns at most 100
    documents, within 10 seconds.
@@ -613,7 +622,7 @@ every state change and its audit event are written in one transaction.
 | `groups` | id, name, IdP id (empty for local groups), external id |
 | `group_members` | group id, user id |
 | `sessions` | session id (hashed), user id, IdP id, expiry (TTL index) |
-| `clusters` | name, kind (`mongodb`, `atlas`), encrypted credentials, last check result, allowed IdPs, manager groups |
+| `clusters` | name, kind (`mongodb`, `atlas`), queries only, encrypted credentials, last check result, allowed IdPs, manager groups |
 | `policies` | as in section 3 |
 | `requests` | requester, cluster, policy, copy of the steps, mode, resources, query, reason, status, approvals (who, when, code checked) |
 | `grants` | request id, MongoDB user and role names, expiry, revoked time |
@@ -1139,7 +1148,7 @@ No Redis: nothing here needs it.
    checks and idempotency (9.2 - 9.5), review of every log line, debug
    mode, log size limit, metrics and monitoring page, Docker image.
    Done except the Docker image and ready compose file.
-2. **Phase 2**: query requests and Atlas with queries only. Done. Left: a dry
+2. **Phase 2**: query requests, and queries only (Atlas, or no admin user). Done. Left: a dry
    run for writes of people, temporary users on Atlas (Admin API).
 3. **Phase 3**: Slack, Teams and Telegram notifications, "requester's manager" as an
    approval step (from the IdP manager field), SCIM, Okta group sync.

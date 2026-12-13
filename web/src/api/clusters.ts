@@ -10,16 +10,17 @@ export type Cluster = {
   managers: string[]
   /** An admin allowed a connection without TLS. */
   no_tls: boolean
-  /** Atlas gives no temporary users, only approved queries. */
   kind?: 'atlas'
-  /** False for an Atlas database without a write user. */
+  /** No temporary users, only approved queries. Always true on Atlas. */
+  queries_only: boolean
+  /** False for queries only without a write user. */
   can_write: boolean
 }
 
 /** An empty uri keeps the stored one. */
 export type SaveClusterInput = Omit<Cluster, 'no_tls' | 'can_write'> & {
   uri: string
-  /** Atlas only, optional: the user that can write. */
+  /** Queries only, optional: the user that can write. */
   write_uri?: string
   /** By default leasegate changes the password of the uri to a random one. */
   keep_password: boolean

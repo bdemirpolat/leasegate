@@ -36,15 +36,20 @@ type Cluster struct {
 	AllowedIDPs []string `bson:"allowed_idps"`
 	Managers    []string `bson:"managers"`         // group ids
 	NoTLS       bool     `bson:"no_tls,omitempty"` // an admin allowed a connection without TLS
-	// Kind is "" or ClusterAtlas. An Atlas cluster has no temporary users: URI
-	// is a user that can only read, WriteURI (optional) one that can write, and
-	// leasegate runs approved queries with them.
-	Kind     string `bson:"kind,omitempty"`
-	WriteURI []byte `bson:"write_uri,omitempty" json:"-"` // sealed
+	Kind        string   `bson:"kind,omitempty"`   // "" (self-hosted) or ClusterAtlas
+	// QueriesOnly: no temporary users. URI is then a user that can only read,
+	// WriteURI (optional) one that can write, and leasegate runs approved
+	// queries with them. Ask Limited, not this field.
+	QueriesOnly bool   `bson:"queries_only,omitempty"`
+	WriteURI    []byte `bson:"write_uri,omitempty" json:"-"` // sealed
 }
 
 // ClusterAtlas is the Kind of MongoDB Atlas clusters.
 const ClusterAtlas = "atlas"
+
+// Limited reports whether the cluster has no temporary users, only queries:
+// the admin gave no admin user, or it is Atlas, which allows none.
+func (c Cluster) Limited() bool { return c.QueriesOnly || c.Kind == ClusterAtlas }
 
 // Covers reports whether one of the resources, "db.collection" or "db.*",
 // includes want, a "db.collection".

@@ -27,13 +27,14 @@ type SaveClusterInput struct {
 	Managers    []string `json:"managers" validate:"max=50,unique"` // group ids
 	// KeepPassword keeps the password of the connection string. By default
 	// leasegate changes it to a random one that nobody knows.
-	KeepPassword bool `json:"keep_password"`
-	AllowNoTLS   bool `json:"allow_no_tls"`
-	// Kind "atlas": no temporary users. URI is a user that can only read, and
-	// WriteURI, optional, one that can write. They come together: a change
-	// with a new URI and no WriteURI removes the write user.
-	Kind     string `json:"kind,omitempty" validate:"omitempty,oneof=atlas"`
-	WriteURI string `json:"write_uri,omitempty" validate:"omitempty,startswith=mongodb://|startswith=mongodb+srv://,max=2000"`
+	KeepPassword bool   `json:"keep_password"`
+	AllowNoTLS   bool   `json:"allow_no_tls"`
+	Kind         string `json:"kind,omitempty" validate:"omitempty,oneof=atlas"`
+	// QueriesOnly: no temporary users. Always so on Atlas. URI is then a user
+	// that can only read, and WriteURI, optional, one that can write. They come
+	// together: a change with a new URI and no WriteURI removes the write user.
+	QueriesOnly bool   `json:"queries_only"`
+	WriteURI    string `json:"write_uri,omitempty" validate:"omitempty,startswith=mongodb://|startswith=mongodb+srv://,max=2000"`
 }
 
 // AddClusterInput is the body of POST /api/clusters.
@@ -42,7 +43,7 @@ type AddClusterInput struct {
 	SaveClusterInput
 }
 
-// SaveClusterResult has the steps of the admin user check. The cluster is
+// SaveClusterResult has the steps of the user check. The cluster is
 // saved only if all of them passed.
 type SaveClusterResult struct {
 	Saved bool          `json:"saved"`
@@ -57,7 +58,8 @@ type Cluster struct {
 	Managers    []string `json:"managers"`
 	NoTLS       bool     `json:"no_tls"`
 	Kind        string   `json:"kind,omitempty"`
-	CanWrite    bool     `json:"can_write"` // false: an Atlas cluster without a write user
+	QueriesOnly bool     `json:"queries_only"` // no temporary users
+	CanWrite    bool     `json:"can_write"`    // false: queries only and no write user
 }
 
 // ListClusters returns the clusters the actor manages.
@@ -69,12 +71,12 @@ func (s *Service) ListClusters(ctx context.Context, actor model.User) ([]Cluster
 	list := make([]Cluster, len(managed))
 	for i, c := range managed {
 		list[i] = Cluster{ID: c.ID, Name: c.Name, AllowedIDPs: c.AllowedIDPs, Managers: c.Managers, NoTLS: c.NoTLS,
-			Kind: c.Kind, CanWrite: c.Kind != model.ClusterAtlas || c.WriteURI != nil}
+			Kind: c.Kind, QueriesOnly: c.Limited(), CanWrite: !c.Limited() || c.WriteURI != nil}
 	}
 	return list, nil
 }
 
-// AddCluster checks the admin user of a cluster and saves it.
+// AddCluster checks the users of a cluster and saves it.
 func (s *Service) AddCluster(ctx context.Context, actor model.User, in AddClusterInput) (SaveClusterResult, error) {
 	if !actor.IsAdmin {
 		return SaveClusterResult{}, errForbidden
@@ -101,7 +103,7 @@ func (s *Service) UpdateCluster(ctx context.Context, actor model.User, id string
 	if err != nil {
 		return SaveClusterResult{}, err
 	}
-	if in.Kind != old.Kind {
+	if in.Kind != old.Kind || (model.Cluster{Kind: in.Kind, QueriesOnly: in.QueriesOnly}).Limited() != old.Limited() {
 		return SaveClusterResult{}, errClusterKind
 	}
 	res, err := s.saveCluster(ctx, actor, id, in, func(ctx context.Context, doc model.Cluster) error {
@@ -134,13 +136,14 @@ func (s *Service) saveCluster(ctx context.Context, actor model.User, id string, 
 	if err := s.checkGroups(ctx, in.Managers, in.AllowedIDPs); err != nil {
 		return SaveClusterResult{}, err
 	}
-	if in.WriteURI != "" && (in.Kind != model.ClusterAtlas || in.URI == "") {
+	doc := model.Cluster{ID: id, Name: in.Name, AllowedIDPs: in.AllowedIDPs, Managers: append([]string{}, in.Managers...),
+		Kind: in.Kind, QueriesOnly: in.QueriesOnly}
+	if in.WriteURI != "" && (!doc.Limited() || in.URI == "") {
 		return SaveClusterResult{}, errWriteURI
 	}
-	doc := model.Cluster{ID: id, Name: in.Name, AllowedIDPs: in.AllowedIDPs, Managers: append([]string{}, in.Managers...), Kind: in.Kind}
 	res := SaveClusterResult{Steps: []target.Step{}}
-	// Only a self-hosted admin user gets a new password.
-	newPassword := in.Kind != model.ClusterAtlas && !in.KeepPassword
+	// Only an admin user gets a new password.
+	newPassword := !doc.Limited() && !in.KeepPassword
 	if in.URI != "" {
 		cluster, noTLS, err := connectChecked(ctx, in.URI, in.AllowNoTLS)
 		if err != nil {
@@ -151,7 +154,7 @@ func (s *Service) saveCluster(ctx context.Context, actor model.User, id string, 
 		checkCtx, cancel := context.WithTimeout(ctx, checkDeadline)
 		defer cancel()
 		var ok bool
-		if in.Kind == model.ClusterAtlas {
+		if doc.Limited() {
 			if in.WriteURI != "" {
 				writer, noTLS, err := connectChecked(ctx, in.WriteURI, in.AllowNoTLS)
 				if err != nil {
@@ -260,8 +263,8 @@ func (s *Service) checkMove(ctx context.Context, old model.Cluster, newURI strin
 	return nil
 }
 
-// withCluster connects to a cluster with its stored user (the admin user, or on
-// Atlas the read user and the write user), runs fn and closes
+// withCluster connects to a cluster with its stored user (the admin user, or
+// for queries only the read user and the write user), runs fn and closes
 // the connection. It is the only place that opens the stored connection string,
 // which never leaves this function (design 9.1).
 func (s *Service) withCluster(ctx context.Context, id string, fn func(*target.Cluster) error) (err error) {

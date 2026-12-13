@@ -21,9 +21,9 @@ export function ClustersPage() {
       actions={<Button onClick={() => setOpen('new')}>Add database</Button>}
     >
       <InfoBox>
-        leasegate uses the user in your connection string only to create and
-        remove temporary users. MongoDB Atlas allows none, so there leasegate
-        only runs approved queries. Connecting a database gives nobody access:
+        With an admin user, leasegate creates and removes temporary users.
+        Without one, and always on MongoDB Atlas, it only runs approved queries
+        with the users you give. Connecting a database gives nobody access:
         write a policy for that.
       </InfoBox>
       <Loaded query={clusters} empty="No database is connected yet.">
@@ -34,11 +34,12 @@ export function ClustersPage() {
                 <td>
                   <strong>{c.name}</strong>
                   {c.no_tls && <Badge>No TLS</Badge>}
-                  {c.kind === 'atlas' && (
+                  {c.queries_only && (
                     <>
                       {' '}
                       <Badge muted>
-                        Atlas, {c.can_write ? 'queries only' : 'read queries'}
+                        {c.kind === 'atlas' ? 'Atlas' : 'No admin user'},{' '}
+                        {c.can_write ? 'queries only' : 'read queries'}
                       </Badge>
                     </>
                   )}

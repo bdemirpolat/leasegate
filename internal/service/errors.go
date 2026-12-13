@@ -137,13 +137,13 @@ var (
 	errClusterKind = &Error{Status: http.StatusBadRequest,
 		Code: "cluster_kind", Message: "The type of a database cannot change. Add it again as a new database."}
 	errWriteURI = &Error{Status: http.StatusBadRequest,
-		Code: "write_uri", Message: "A write connection string is only for Atlas, together with the read one."}
+		Code: "write_uri", Message: "A write connection string is only for queries only, together with the read one."}
 	errWriteServers = &Error{Status: http.StatusBadRequest,
 		Code: "write_servers", Message: "Both connection strings must name the same servers."}
 	errResultGone = &Error{Status: http.StatusNotFound, Code: "result_deleted",
 		Message: "The result was deleted. Ask again if you still need it."}
-	errAtlasQueriesOnly = &Error{Status: http.StatusBadRequest,
-		Code: "atlas_queries_only", Message: "An Atlas database gives no temporary users. Choose queries."}
+	errQueriesOnly = &Error{Status: http.StatusBadRequest,
+		Code: "atlas_queries_only", Message: "This database gives no temporary users. Choose queries."}
 	errNoWriteUser = &Error{Status: http.StatusBadRequest,
 		Code: "no_write_user", Message: "This database has no write user, so it is read only."}
 	errQueriesForPeople = &Error{Status: http.StatusBadRequest,
