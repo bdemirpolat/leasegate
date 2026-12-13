@@ -1,6 +1,8 @@
 name: Release
 
-# A version tag (v1.2.3) builds the image and pushes it to ghcr.io.
+# A version tag (v1.2.3) builds the image and pushes it to ghcr.io. It goes to
+# Docker Hub too when the repository has the variable DOCKERHUB_USERNAME and the
+# secret DOCKERHUB_TOKEN.
 on:
   push:
     tags: ["v*"]
@@ -25,10 +27,17 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ github.token }}
+      - if: vars.DOCKERHUB_USERNAME != ''
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          username: ${{ vars.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
       - uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         id: meta
         with:
-          images: ghcr.io/${{ github.repository }}
+          images: |
+            ghcr.io/${{ github.repository }}
+            ${{ vars.DOCKERHUB_USERNAME && format('{0}/leasegate', vars.DOCKERHUB_USERNAME) || '' }}
           tags: |
             type=semver,pattern={{version}}
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0

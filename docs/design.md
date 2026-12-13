@@ -776,6 +776,8 @@ company needs only Docker and a domain.
   the binary and the CA certificates, and does not run as root.
 - A git tag `v1.2.3` builds and pushes the image from GitHub Actions, as
   `1.2.3` and `latest`. Nobody pushes images by hand.
+- The same image goes to Docker Hub when the repository holds a Docker Hub
+  user name and token.
 - The base images are pinned to digests; Dependabot updates them.
 - The repo has a ready `deploy/docker-compose.yml` with three services:
   leasegate, its metadata MongoDB (single-node replica set, not reachable from
