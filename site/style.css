@@ -139,7 +139,7 @@ h1 {
   list-style: none;
 }
 
-.grid li {
+.grid > li {
   padding: 1.25rem;
   border: 1px solid var(--border);
   border-radius: 0.5rem;

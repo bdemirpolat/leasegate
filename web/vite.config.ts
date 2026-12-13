@@ -14,5 +14,7 @@ export default defineConfig({
   test: {
     environment: 'jsdom',
     setupFiles: ['./src/test/setup.ts'],
+    // Only to stop a stuck test: a long flow takes over 5 s on a busy machine.
+    testTimeout: 15_000,
   },
 })

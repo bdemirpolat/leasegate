@@ -23,6 +23,7 @@ import { Checkbox, Choices } from '../../components/Choices'
 import { Dialog } from '../../components/Dialog'
 import { Field } from '../../components/Field'
 import { Form, FormButtons } from '../../components/Form'
+import { InfoBox } from '../../components/InfoBox'
 import styles from './PolicyForm.module.css'
 import { PolicyStory } from './PolicyStory'
 
@@ -167,6 +168,14 @@ export function PolicyForm({ policy, clusters, onClose }: Props) {
                 </select>
               )}
             </Field>
+            {use === 'credential' && (
+              <InfoBox>
+                The agent connects to MongoDB directly. leasegate cannot see its
+                queries, so there is no read limit, no write limit and no
+                approval of each write. For those, choose “
+                {policyUseLabels.query}”.
+              </InfoBox>
+            )}
             <Choices
               label={agents ? 'Whose agents can ask' : 'Who can ask'}
               options={options}

@@ -8,6 +8,7 @@ import { ConfirmDialog } from '../../components/ConfirmDialog'
 import { CopyField } from '../../components/CopyField'
 import { Field } from '../../components/Field'
 import { Form, FormButtons } from '../../components/Form'
+import { InfoBox } from '../../components/InfoBox'
 import { Loaded } from '../../components/Loaded'
 import { Muted } from '../../components/Muted'
 import { Table } from '../../components/Table'
@@ -31,6 +32,14 @@ export function AgentKeys() {
         name. It gets only what the policies for agents give. It can approve
         only if you allow it here and the policy step allows agents too.
       </Muted>
+      <InfoBox>
+        <p>
+          Remove permanent database passwords from the computer of your agent,
+          for example in .env files. With one, it can skip leasegate.
+        </p>
+        <p>What your agent reads, it may send to its AI provider.</p>
+        <p>Read each write before you or a colleague approves it.</p>
+      </InfoBox>
       <Loaded query={agents} empty="You have no agent keys.">
         {(list) => (
           <Table columns={['Name', 'Works until', '']}>

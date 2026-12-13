@@ -130,8 +130,8 @@ docker compose logs setup</code></pre>
         <h2>Access for agents</h2>
         <p>
           Coding assistants and other programs can ask for access over MCP, with
-          their own key. They get only what policies for agents give, and a
-          person approves every request.
+          their own key. They get only what policies for agents give, and
+          every request needs an approval.
         </p>
         <ul class="list">
           <li>
@@ -155,6 +155,44 @@ docker compose logs setup</code></pre>
             If you turn it on, an approver's own agent can approve requests
             too, never a write. It is off by default and never works together
             with a 6-digit code.
+          </li>
+        </ul>
+      
+        <h3>Protect your data from agents</h3>
+        <ul class="grid install">
+          <li>
+            <h3>In query mode, leasegate</h3>
+            <ul class="list">
+              <li>Keeps the password away from the agent.</li>
+              <li>Waits for a person before each write.</li>
+              <li>Limits how much one write changes and one request reads.</li>
+              <li>Saves each query that it runs.</li>
+              <li>Ends all access when you remove the agent key.</li>
+            </ul>
+          </li>
+          <li>
+            <h3>You do</h3>
+            <ul class="list">
+              <li>Use queries through leasegate, not temporary users.</li>
+              <li>
+                Remove permanent database passwords from machines where agents
+                run.
+              </li>
+              <li>
+                Give agents only data that may leave your company: it may go to
+                the AI provider.
+              </li>
+              <li>Read each write before you approve it.</li>
+            </ul>
+          </li>
+          <li>
+            <h3>leasegate cannot</h3>
+            <ul class="list">
+              <li>Stop an agent that found another password.</li>
+              <li>Hide private fields. This is not built yet.</li>
+              <li>Control what an agent does with data it has read.</li>
+              <li>Limit or see the queries of a temporary user.</li>
+            </ul>
           </li>
         </ul>
       </section>
