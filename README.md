@@ -2,6 +2,7 @@
 
 [![CI](https://github.com/bdemirpolat/leasegate/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/bdemirpolat/leasegate/actions/workflows/ci.yml)
 [![CodeQL](https://github.com/bdemirpolat/leasegate/actions/workflows/github-code-scanning/codeql/badge.svg)](https://github.com/bdemirpolat/leasegate/actions/workflows/github-code-scanning/codeql)
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/bdemirpolat/leasegate/badge)](https://scorecard.dev/viewer/?uri=github.com/bdemirpolat/leasegate)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 **Temporary database access for MongoDB.** People request access, others
