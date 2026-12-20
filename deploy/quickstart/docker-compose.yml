@@ -17,7 +17,7 @@ x-logging: &logging
 services:
   # Runs once before the others: makes the secrets that do not exist yet.
   setup:
-    image: mongo:8.0
+    image: mongo:9.0
     network_mode: none
     entrypoint: [bash, -c]
     command:
@@ -66,7 +66,7 @@ services:
   # Only leasegate reaches it (no published port, a network without a way out),
   # so this password protects nothing and is fixed.
   mongo:
-    image: mongo:8.0
+    image: mongo:9.0
     restart: unless-stopped
     networks: [database]
     environment:
