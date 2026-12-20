@@ -49,7 +49,7 @@ services:
 
   # A replica set with one member: leasegate needs transactions.
   mongo:
-    image: mongo:8.0
+    image: mongo:9.0
     restart: unless-stopped
     environment:
       MONGO_INITDB_ROOT_USERNAME: root
