@@ -16,7 +16,7 @@
 #   mongodb://leasegate:leasegate@localhost:27019/?replicaSet=rs0
 services:
   mongo: &mongo
-    image: mongo:8.0
+    image: mongo:9.0
     ports:
       - "127.0.0.1:27017:27017"
     environment: &mongo-env
@@ -74,7 +74,7 @@ services:
   # Whole clusters for tests (docker compose --profile clusters up -d --wait),
   # see dev/clusters/start.sh.
   replset-test: &cluster
-    image: mongo:8.0
+    image: mongo:9.0
     profiles: [clusters]
     hostname: localhost
     init: true
